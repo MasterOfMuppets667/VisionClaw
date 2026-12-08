@@ -9,6 +9,7 @@ workflows:
       - name: Build (bez podpisu)
         script: |
           cd samples/CameraAccess
+          cp CameraAccess/Secrets.swift.example CameraAccess/Secrets.swift
           xcodebuild \
             -project CameraAccess.xcodeproj \
             -scheme CameraAccess \
