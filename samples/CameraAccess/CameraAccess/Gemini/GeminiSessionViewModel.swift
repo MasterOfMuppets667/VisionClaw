@@ -164,7 +164,8 @@ class GeminiSessionViewModel: ObservableObject {
       if case .error(let err) = geminiService.connectionState {
         msg = err
       } else {
-        msg = "Failed to connect to Gemini"
+        msg = "Failed to connect to Gemini (\(GeminiConfig.model))"
+          + (geminiService.lastCloseReason.map { " -- \($0)" } ?? "")
       }
       errorMessage = msg
       geminiService.disconnect()

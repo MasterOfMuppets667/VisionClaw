@@ -13,6 +13,7 @@ enum AgentBackend: String, CaseIterable {
 /// the most lifelike voice, but slower to first audio. Fast is the
 /// half-cascade (streaming ASR + LLM + TTS), built for latency.
 enum VoiceEngine: String, CaseIterable {
+  case gemini4 = "gemini4"
   case natural = "natural"
   case fast = "fast"
 
@@ -20,17 +21,38 @@ enum VoiceEngine: String, CaseIterable {
 
   var label: String {
     switch self {
-    case .natural: return "Natural"
-    case .fast: return "Fast"
+    case .gemini4: return "Gemini 4"
+    case .natural: return "2.5 Natural"
+    case .fast: return "2.5 Fast"
     }
   }
 
   var modelPath: String {
     switch self {
+    // Gemini 4 Live: same Live API endpoint, lower latency, thinking defaults
+    // to MINIMAL when thinkingConfig is omitted. The 2.5 models below are being
+    // retired by Google (announced for 13 Dec 2026) and stay only as a fallback.
+    case .gemini4: return "models/gemini-4-live"
     case .natural: return "models/gemini-2.5-flash-native-audio-preview-12-2025"
     case .fast: return "models/gemini-live-2.5-flash-preview"
     }
   }
+}
+
+/// Prebuilt Gemini voices (the TTS voice set the Live API accepts). Empty = the
+/// model's default voice.
+enum GeminiVoices {
+  static let defaultsKey = "geminiVoiceName"
+  static let all: [(name: String, style: String)] = [
+    ("Zephyr", "jasny"), ("Puck", "energiczny"), ("Charon", "rzeczowy"), ("Kore", "stanowczy"),
+    ("Fenrir", "pobudzony"), ("Leda", "młodzieńczy"), ("Orus", "stanowczy"), ("Aoede", "lekki"),
+    ("Callirrhoe", "swobodny"), ("Autonoe", "jasny"), ("Enceladus", "z oddechem"), ("Iapetus", "wyraźny"),
+    ("Umbriel", "swobodny"), ("Algieba", "gładki"), ("Despina", "gładki"), ("Erinome", "wyraźny"),
+    ("Algenib", "chropawy"), ("Rasalgethi", "rzeczowy"), ("Laomedeia", "energiczny"), ("Achernar", "miękki"),
+    ("Alnilam", "stanowczy"), ("Schedar", "równy"), ("Gacrux", "dojrzały"), ("Pulcherrima", "wyrazisty"),
+    ("Achird", "przyjazny"), ("Zubenelgenubi", "luźny"), ("Vindemiatrix", "łagodny"), ("Sadachbia", "żywy"),
+    ("Sadaltager", "z wiedzą"), ("Sulafat", "ciepły"),
+  ]
 }
 
 /// Where video comes from. The app is a vision assistant first -- it opens
@@ -116,11 +138,17 @@ final class SettingsManager {
   var voiceEngine: VoiceEngine {
     get {
       guard let raw = defaults.string(forKey: VoiceEngine.defaultsKey),
-            let engine = VoiceEngine(rawValue: raw) else { return .natural }
+            let engine = VoiceEngine(rawValue: raw) else { return .gemini4 }
       return engine
     }
     set { defaults.set(newValue.rawValue, forKey: VoiceEngine.defaultsKey) }
   }
+  /// Prebuilt voice name for Gemini Live; empty means the model default.
+  var geminiVoiceName: String {
+    get { defaults.string(forKey: GeminiVoices.defaultsKey) ?? "" }
+    set { defaults.set(newValue, forKey: GeminiVoices.defaultsKey) }
+  }
+
 
   var captureSource: CaptureSource {
     get {

@@ -13,6 +13,8 @@ enum GeminiConnectionState: Equatable {
 class GeminiLiveService: ObservableObject {
   @Published var connectionState: GeminiConnectionState = .disconnected
   @Published var isModelSpeaking: Bool = false
+  /// Why the server closed the socket, shown when connecting fails.
+  var lastCloseReason: String?
 
   var onAudioReceived: ((Data) -> Void)?
   var onTurnComplete: (() -> Void)?
@@ -47,6 +49,7 @@ class GeminiLiveService: ObservableObject {
     }
 
     connectionState = .connecting
+    lastCloseReason = nil
 
     let result = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
       self.connectContinuation = continuation
@@ -64,6 +67,7 @@ class GeminiLiveService: ObservableObject {
         guard let self else { return }
         let reasonStr = reason.flatMap { String(data: $0, encoding: .utf8) } ?? "no reason"
         Task { @MainActor in
+          self.lastCloseReason = "code \(code.rawValue): \(reasonStr)"
           self.resolveConnect(success: false)
           self.connectionState = .disconnected
           self.isModelSpeaking = false
@@ -185,6 +189,12 @@ class GeminiLiveService: ObservableObject {
     var generationConfig: [String: Any] = ["responseModalities": ["AUDIO"]]
     if GeminiConfig.supportsThinkingConfig {
       generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
+    }
+    let voiceName = SettingsManager.shared.geminiVoiceName
+    if !voiceName.isEmpty {
+      generationConfig["speechConfig"] = [
+        "voiceConfig": ["prebuiltVoiceConfig": ["voiceName": voiceName]]
+      ]
     }
     let setup: [String: Any] = [
       "setup": [

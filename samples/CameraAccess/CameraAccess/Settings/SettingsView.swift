@@ -58,7 +58,8 @@ struct SettingsView: View {
   // Applies immediately rather than on Save: the root view observes the same
   // key and swaps the capture pipeline live.
   @AppStorage(CaptureSource.defaultsKey) private var captureSourceRaw = CaptureSource.iPhoneCamera.rawValue
-  @AppStorage(VoiceEngine.defaultsKey) private var voiceEngineRaw = VoiceEngine.natural.rawValue
+  @AppStorage(VoiceEngine.defaultsKey) private var voiceEngineRaw = VoiceEngine.gemini4.rawValue
+  @AppStorage(GeminiVoices.defaultsKey) private var geminiVoiceName = ""
 
   var body: some View {
     NavigationView {
@@ -74,15 +75,21 @@ struct SettingsView: View {
           .pickerStyle(.segmented)
         }
 
-        Section(header: Text("Voice"), footer: Text(voiceEngineRaw == VoiceEngine.fast.rawValue
-          ? "Fast: lower response latency, standard voice. Takes effect the next time voice connects."
-          : "Natural: the most lifelike voice, slower to start speaking. Takes effect the next time voice connects.")) {
+        Section(header: Text("Voice"), footer: Text(voiceEngineRaw == VoiceEngine.gemini4.rawValue
+          ? "Gemini 4 Live: najnowszy model, najmniejsze opóźnienie. Zmiany działają od następnego połączenia."
+          : "Stare modele 2.5 (Google je wycofuje). Zostaw je tylko na wypadek, gdyby Gemini 4 nie działał.")) {
           Picker("Engine", selection: $voiceEngineRaw) {
             ForEach(VoiceEngine.allCases, id: \.rawValue) { engine in
               Text(engine.label).tag(engine.rawValue)
             }
           }
           .pickerStyle(.segmented)
+          Picker("Głos", selection: $geminiVoiceName) {
+            Text("Domyślny").tag("")
+            ForEach(GeminiVoices.all, id: \.name) { voice in
+              Text("\(voice.name) (\(voice.style))").tag(voice.name)
+            }
+          }
         }
 
         Section(header: Text("Action Agent"), footer: Text(selectedBackend == .cloud
