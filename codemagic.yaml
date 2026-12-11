@@ -18,6 +18,7 @@ workflows:
             -derivedDataPath build \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM=295S235L3T \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*MWDAT|BUILD (SUCCEEDED|FAILED)" ; exit ${PIPESTATUS[0]}
       - name: Zapakuj .app -> .ipa (Payload)
         script: |
