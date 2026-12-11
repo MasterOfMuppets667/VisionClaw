@@ -190,6 +190,12 @@ class GeminiLiveService: ObservableObject {
     if GeminiConfig.supportsThinkingConfig {
       generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
     }
+    if SettingsManager.shared.voiceEngine == .gemini4,
+       let level = SettingsManager.shared.thinkingLevel.apiValue {
+      // Gemini 4 Live: thinkingLevel (thinkingBudget is not supported). Thought
+      // summaries are not requested; only the spoken answer is wanted.
+      generationConfig["thinkingConfig"] = ["thinkingLevel": level]
+    }
     let voiceName = SettingsManager.shared.geminiVoiceName
     if !voiceName.isEmpty {
       generationConfig["speechConfig"] = [

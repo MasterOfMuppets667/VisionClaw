@@ -60,6 +60,7 @@ struct SettingsView: View {
   @AppStorage(CaptureSource.defaultsKey) private var captureSourceRaw = CaptureSource.iPhoneCamera.rawValue
   @AppStorage(VoiceEngine.defaultsKey) private var voiceEngineRaw = VoiceEngine.gemini4.rawValue
   @AppStorage(GeminiVoices.defaultsKey) private var geminiVoiceName = ""
+  @AppStorage(ThinkingLevel.defaultsKey) private var thinkingLevelRaw = ThinkingLevel.minimal.rawValue
 
   var body: some View {
     NavigationView {
@@ -88,6 +89,21 @@ struct SettingsView: View {
             Text("Domyślny").tag("")
             ForEach(GeminiVoices.all, id: \.name) { voice in
               Text("\(voice.name) (\(voice.style))").tag(voice.name)
+            }
+          }
+          if voiceEngineRaw == VoiceEngine.gemini4.rawValue {
+            VStack(alignment: .leading, spacing: 6) {
+              Text("Myślenie").font(.subheadline)
+              Picker("Myślenie", selection: $thinkingLevelRaw) {
+                ForEach(ThinkingLevel.allCases, id: \.rawValue) { level in
+                  Text(level.label).tag(level.rawValue)
+                }
+              }
+              .pickerStyle(.segmented)
+              Text(thinkingLevelRaw == ThinkingLevel.minimal.rawValue
+                ? "Najszybsze odpowiedzi, bez zastanawiania się."
+                : "Model najpierw myśli: mądrzejsze odpowiedzi, ale dłuższa cisza przed nimi.")
+                .font(.caption).foregroundColor(.secondary)
             }
           }
         }

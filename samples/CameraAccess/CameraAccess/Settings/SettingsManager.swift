@@ -39,6 +39,26 @@ enum VoiceEngine: String, CaseIterable {
   }
 }
 
+/// Gemini 4 Live thinking level. Minimal (the default when thinkingConfig is
+/// omitted) answers fastest; higher levels reason first and start speaking later.
+enum ThinkingLevel: String, CaseIterable {
+  case minimal, low, medium, high
+
+  static let defaultsKey = "geminiThinkingLevel"
+
+  var label: String {
+    switch self {
+    case .minimal: return "Szybko"
+    case .low: return "Niskie"
+    case .medium: return "Średnie"
+    case .high: return "Wysokie"
+    }
+  }
+
+  /// Value for generationConfig.thinkingConfig.thinkingLevel; nil = omit (minimal).
+  var apiValue: String? { self == .minimal ? nil : rawValue }
+}
+
 /// Prebuilt Gemini voices (the TTS voice set the Live API accepts). Empty = the
 /// model's default voice.
 enum GeminiVoices {
@@ -143,6 +163,11 @@ final class SettingsManager {
     }
     set { defaults.set(newValue.rawValue, forKey: VoiceEngine.defaultsKey) }
   }
+  var thinkingLevel: ThinkingLevel {
+    get { ThinkingLevel(rawValue: defaults.string(forKey: ThinkingLevel.defaultsKey) ?? "") ?? .minimal }
+    set { defaults.set(newValue.rawValue, forKey: ThinkingLevel.defaultsKey) }
+  }
+
   /// Prebuilt voice name for Gemini Live; empty means the model default.
   var geminiVoiceName: String {
     get { defaults.string(forKey: GeminiVoices.defaultsKey) ?? "" }
