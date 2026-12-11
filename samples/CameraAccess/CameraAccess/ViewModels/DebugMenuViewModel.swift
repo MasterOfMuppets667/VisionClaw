@@ -15,7 +15,7 @@
 // comprehensive testing of streaming, photo capture, and error handling workflows.
 //
 
-#if canImport(MWDATMockDevice)
+#if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
 
 import MWDATMockDevice
 import SwiftUI

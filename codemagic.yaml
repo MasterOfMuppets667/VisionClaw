@@ -6,11 +6,6 @@ workflows:
     environment:
       xcode: latest
     scripts:
-      - name: Wersja z bezposrednim Gemini (1db325a)
-        script: |
-          git fetch --depth=1 origin 1db325a2f2012ced13957305c02b32ce003ebedb
-          rm -rf samples/CameraAccess
-          git checkout FETCH_HEAD -- samples/CameraAccess
       - name: Build (bez podpisu)
         script: |
           cd samples/CameraAccess
@@ -23,7 +18,7 @@ workflows:
             -derivedDataPath build \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build
+            build 2>&1 | tee build.log | grep -E "error:|warning: .*MWDAT|BUILD (SUCCEEDED|FAILED)" ; exit ${PIPESTATUS[0]}
       - name: Zapakuj .app -> .ipa (Payload)
         script: |
           cd samples/CameraAccess
@@ -33,3 +28,4 @@ workflows:
           zip -r CameraAccess-unsigned.ipa Payload
     artifacts:
       - samples/CameraAccess/CameraAccess-unsigned.ipa
+      - samples/CameraAccess/build.log

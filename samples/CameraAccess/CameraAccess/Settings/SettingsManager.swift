@@ -9,21 +9,26 @@ enum AgentBackend: String, CaseIterable {
   case selfHosted = "Self-hosted"
 }
 
+/// Which Live API architecture speaks. Natural is the native-audio model:
+/// the most lifelike voice, but slower to first audio. Fast is the
+/// half-cascade (streaming ASR + LLM + TTS), built for latency.
+enum VoiceEngine: String, CaseIterable {
+  case natural = "natural"
+  case fast = "fast"
 
-/// Which realtime model answers. The choice travels to the agent worker as
-/// room-token metadata; the phone never talks to either provider directly.
-// OpenAI is the default engine. The picker renders allCases in declaration
-// order, so listing it first also makes it the left-hand segment.
-enum IntelligenceEngine: String, CaseIterable {
-  case openai = "openai"
-  case gemini = "gemini"
-
-  static let defaultsKey = "intelligenceEngine"
+  static let defaultsKey = "voiceEngine"
 
   var label: String {
     switch self {
-    case .openai: return "OpenAI"
-    case .gemini: return "Gemini"
+    case .natural: return "Natural"
+    case .fast: return "Fast"
+    }
+  }
+
+  var modelPath: String {
+    switch self {
+    case .natural: return "models/gemini-2.5-flash-native-audio-preview-12-2025"
+    case .fast: return "models/gemini-live-2.5-flash-preview"
     }
   }
 }
@@ -61,8 +66,6 @@ final class SettingsManager {
     case openClawGatewayToken
     case cloudGatewayURL
     case cloudGatewayToken
-    case accountEmail
-    case accountStatus
     case geminiSystemPrompt
     case speakerOutputEnabled
     case videoStreamingEnabled
@@ -79,7 +82,7 @@ final class SettingsManager {
   }
 
   var geminiSystemPrompt: String {
-    get { defaults.string(forKey: Key.geminiSystemPrompt.rawValue) ?? "" }
+    get { defaults.string(forKey: Key.geminiSystemPrompt.rawValue) ?? GeminiConfig.defaultSystemInstruction }
     set { defaults.set(newValue, forKey: Key.geminiSystemPrompt.rawValue) }
   }
 
@@ -110,13 +113,13 @@ final class SettingsManager {
 
   // MARK: - Agent backend selection
 
-  var intelligenceEngine: IntelligenceEngine {
+  var voiceEngine: VoiceEngine {
     get {
-      guard let raw = defaults.string(forKey: IntelligenceEngine.defaultsKey),
-            let engine = IntelligenceEngine(rawValue: raw) else { return .openai }
+      guard let raw = defaults.string(forKey: VoiceEngine.defaultsKey),
+            let engine = VoiceEngine(rawValue: raw) else { return .natural }
       return engine
     }
-    set { defaults.set(newValue.rawValue, forKey: IntelligenceEngine.defaultsKey) }
+    set { defaults.set(newValue.rawValue, forKey: VoiceEngine.defaultsKey) }
   }
 
   var captureSource: CaptureSource {
@@ -126,24 +129,6 @@ final class SettingsManager {
       return source
     }
     set { defaults.set(newValue.rawValue, forKey: CaptureSource.defaultsKey) }
-  }
-
-  static let showCaptionsKey = "showCaptions"
-
-  /// Assistive mode, for blind and low-vision users: the agent switches to a
-  /// speech-first prompt (clock directions, verbatim reading, no safety claims)
-  /// and the call plays short audio cues for state changes. Off by default, so
-  /// everyone else's experience is unchanged. Views observe it via @AppStorage.
-  static let assistiveModeKey = "assistiveMode"
-
-  var assistiveMode: Bool {
-    get { defaults.bool(forKey: Self.assistiveModeKey) }
-    set { defaults.set(newValue, forKey: Self.assistiveModeKey) }
-  }
-
-  var showCaptions: Bool {
-    get { defaults.object(forKey: Self.showCaptionsKey) as? Bool ?? true }
-    set { defaults.set(newValue, forKey: Self.showCaptionsKey) }
   }
 
   /// Cloud by default: the hosted gateway needs nothing installed and keeps
@@ -166,20 +151,6 @@ final class SettingsManager {
   var cloudGatewayToken: String {
     get { defaults.string(forKey: Key.cloudGatewayToken.rawValue) ?? Secrets.cloudGatewayToken }
     set { defaults.set(newValue, forKey: Key.cloudGatewayToken.rawValue) }
-  }
-
-  // MARK: - Account (Google sign-in)
-
-  /// Email of the Google account that created this app's gateway credential.
-  var accountEmail: String? {
-    get { defaults.string(forKey: Key.accountEmail.rawValue) }
-    set { defaults.set(newValue, forKey: Key.accountEmail.rawValue) }
-  }
-
-  /// approved | pending | revoked, as last reported by the gateway.
-  var accountStatus: String? {
-    get { defaults.string(forKey: Key.accountStatus.rawValue) }
-    set { defaults.set(newValue, forKey: Key.accountStatus.rawValue) }
   }
 
   // MARK: - Audio
@@ -208,11 +179,9 @@ final class SettingsManager {
   func resetAll() {
     for key in [Key.geminiAPIKey, .geminiSystemPrompt, .agentBackend, .openClawHost, .openClawPort,
                 .openClawHookToken, .openClawGatewayToken, .cloudGatewayURL, .cloudGatewayToken,
-                .accountEmail, .accountStatus,
                 .speakerOutputEnabled, .videoStreamingEnabled,
                 .proactiveNotificationsEnabled] {
       defaults.removeObject(forKey: key.rawValue)
     }
-    defaults.removeObject(forKey: Self.assistiveModeKey)
   }
 }

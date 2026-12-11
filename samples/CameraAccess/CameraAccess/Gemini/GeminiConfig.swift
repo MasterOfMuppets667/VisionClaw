@@ -1,9 +1,30 @@
 import Foundation
 
 enum GeminiConfig {
+  static let websocketBaseURL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+  static var model: String { SettingsManager.shared.voiceEngine.modelPath }
+  /// thinkingConfig is a native-audio feature; the half-cascade model rejects it.
+  static var supportsThinkingConfig: Bool { model.contains("native-audio") }
 
+  static let inputAudioSampleRate: Double = 16000
+  static let outputAudioSampleRate: Double = 24000
+  static let audioChannels: UInt32 = 1
+  static let audioBitsPerSample: UInt32 = 16
 
+  static let videoFrameInterval: TimeInterval = 1.0
+  // Ambient frames stay cheap; they exist to tell the model roughly what is in
+  // front of the user, once a second.
+  static let videoJPEGQuality: CGFloat = 0.6
+  /// Quality for a deliberate still. Thin glyphs are exactly what JPEG discards
+  /// first, so anything meant to be *read* is encoded near-lossless -- one frame
+  /// at 0.95 costs less than a second of ambient streaming.
+  static let stillJPEGQuality: CGFloat = 0.95
 
+  static var systemInstruction: String { SettingsManager.shared.geminiSystemPrompt }
+
+  static let defaultSystemInstruction = """
+    Jesteś asystentem osoby noszącej okulary Ray-Ban Meta. Widzisz obraz z kamery i rozmawiasz głosem. Zawsze odpowiadaj po polsku, krótko i naturalnie. Nie masz żadnych narzędzi ani pamięci, więc nie obiecuj, że coś zapiszesz, wyślesz albo wyszukasz. Gdy powiem „tłumacz", tłumacz na polski wszystko, co słyszysz w obcym języku, aż powiem „stop". Gdy powiem „co widzisz", opisz krótko, co jest przed kamerą. Gdy powiem „przeczytaj", przeczytaj tekst widoczny na obrazie i przetłumacz go na polski, jeśli jest w innym języku.
+    """
 
   // User-configurable values (Settings screen overrides, falling back to Secrets.swift)
   static var apiKey: String { SettingsManager.shared.geminiAPIKey }
@@ -12,6 +33,10 @@ enum GeminiConfig {
   static var openClawHookToken: String { SettingsManager.shared.openClawHookToken }
   static var openClawGatewayToken: String { SettingsManager.shared.openClawGatewayToken }
 
+  static func websocketURL() -> URL? {
+    guard apiKey != "YOUR_GEMINI_API_KEY" && !apiKey.isEmpty else { return nil }
+    return URL(string: "\(websocketBaseURL)?key=\(apiKey)")
+  }
 
   static var isConfigured: Bool {
     return apiKey != "YOUR_GEMINI_API_KEY" && !apiKey.isEmpty

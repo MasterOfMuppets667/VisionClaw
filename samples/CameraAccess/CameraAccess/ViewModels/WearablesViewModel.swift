@@ -17,7 +17,7 @@
 import MWDATCore
 import SwiftUI
 
-#if canImport(MWDATMockDevice)
+#if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
 import MWDATMockDevice
 #endif
 
@@ -72,7 +72,7 @@ class WearablesViewModel: ObservableObject {
     deviceStreamTask = Task {
       for await devices in wearables.devicesStream() {
         self.devices = devices
-        #if canImport(MWDATMockDevice)
+        #if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
         self.hasMockDevice = !MockDeviceKit.shared.pairedDevices.isEmpty
         #endif
         // Monitor compatibility for each device
@@ -95,9 +95,14 @@ class WearablesViewModel: ObservableObject {
       let deviceName = device.nameOrId()
       let token = device.addCompatibilityListener { [weak self] compatibility in
         guard let self else { return }
+        NSLog("[Wearables] %@ compatibility: %@", deviceName, String(describing: compatibility))
         if compatibility == .deviceUpdateRequired {
           Task { @MainActor in
             self.showError("Device '\(deviceName)' requires an update to work with this app")
+          }
+        } else if compatibility == .sdkUpdateRequired {
+          Task { @MainActor in
+            self.showError("'\(deviceName)' needs a newer version of this app (Meta Wearables SDK too old).")
           }
         }
       }

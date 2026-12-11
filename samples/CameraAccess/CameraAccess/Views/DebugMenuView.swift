@@ -14,7 +14,7 @@
 // without requiring physical Meta wearable devices.
 //
 
-#if canImport(MWDATMockDevice)
+#if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
 
 import SwiftUI
 
@@ -35,9 +35,7 @@ struct DebugMenuView: View {
             .background(.secondary)
             .clipShape(Circle())
             .shadow(radius: 4)
-        }
-        .accessibilityLabel("Debug menu")
-        .accessibilityIdentifier("debug_menu_button")
+        }.accessibilityIdentifier("debug_menu_button")
         Spacer()
       }
       .padding(.trailing)

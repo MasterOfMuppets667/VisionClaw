@@ -13,11 +13,6 @@
 // This class showcases the key streaming patterns: device selection, session management,
 // video frame handling, photo capture, and error handling.
 //
-// DAT 0.9 model: a DeviceSession is created and started first, then a Camera is
-// added to it and its Stream carries the video. The old single StreamSession
-// object (0.4) is gone; this view model keeps the same public surface so the
-// views and the LiveKit bridge are unchanged.
-//
 
 import AVFoundation
 import CoreImage
@@ -28,7 +23,7 @@ import MWDATCore
 import SwiftUI
 import VideoToolbox
 
-enum StreamingStatus: Equatable {
+enum StreamingStatus {
   case streaming
   case waiting
   case stopped
@@ -54,35 +49,34 @@ class StreamSessionViewModel: ObservableObject {
     streamingStatus != .stopped
   }
 
-  // Ask the SDK rather than asserting. These were hardcoded strings, so every
-  // "requested 720x1280" we logged was an assumption about what .high means on
-  // this SDK and device, never a reading.
   var resolutionLabel: String {
-    let size = selectedResolution.videoFrameSize
-    return "\(size.width)x\(size.height)"
+    switch selectedResolution {
+    case .low: return "360x640"
+    case .medium: return "504x896"
+    case .high: return "720x1280"
+    @unknown default: return "Unknown"
+    }
   }
 
   // Photo capture properties
   @Published var capturedPhoto: UIImage?
   @Published var showPhotoPreview: Bool = false
 
-  // DAT 0.9 splits the old StreamSession into a DeviceSession (the connection to
-  // the glasses) and a Camera whose `stream` carries the video. Both are nil when
-  // the Wearables SDK is unavailable (simulator, or a build without glasses); the
-  // iPhone camera path never touches them.
+  // Gemini Live integration
+  var geminiSessionVM: GeminiSessionViewModel?
+
+  // DAT 1.x model: a DeviceSession is the connection to the glasses; a Camera is
+  // added to it once the session reaches `.started`, and the Camera's `stream`
+  // carries the video. Both are nil when not streaming (and always nil when the
+  // Wearables SDK is unavailable); the iPhone camera path never touches them.
   private var deviceSession: DeviceSession?
   private var camera: Camera?
-  // Set when the user asked to stream; the session state observer starts the
-  // camera as soon as the session reaches `.started`, since a camera can only be
-  // added to a started session.
+  /// Set when the user asked to stream; the session state observer starts the
+  /// camera as soon as the session reaches `.started`.
   private var wantsStream: Bool = false
-  // True while the user is in a glasses call (set on start, cleared on hang-up).
-  // Governs auto-reconnect: a mid-call stream/session drop should recover the
-  // glasses stream, not tear the whole call down (DaeHo's "stuck / reconnecting").
-  private var userWantsCall = false
-  private var reconnectTask: Task<Void, Never>?
-  // Listener tokens are used to manage DAT SDK event subscriptions
   private var sessionStateListenerToken: AnyListenerToken?
+  private var sessionErrorListenerToken: AnyListenerToken?
+  // Listener tokens are used to manage DAT SDK event subscriptions
   private var stateListenerToken: AnyListenerToken?
   private var videoFrameListenerToken: AnyListenerToken?
   private var errorListenerToken: AnyListenerToken?
@@ -90,36 +84,37 @@ class StreamSessionViewModel: ObservableObject {
   private let wearables: WearablesInterface?
   private let deviceSelector: AutoDeviceSelector?
   private var deviceMonitorTask: Task<Void, Never>?
+  private var iPhoneCameraManager: IPhoneCameraManager?
+
+  /// Non-nil in iPhone mode: lets the view draw an AVCaptureVideoPreviewLayer
+  /// off the live session instead of upscaling the converted frames.
+  var iPhoneCaptureSession: AVCaptureSession? { iPhoneCameraManager?.session }
+
+  /// Shown while pinching, and reset when the camera stops.
+  @Published var iPhoneZoom: CGFloat = 1
+  /// Zoom when the current pinch began; a magnification gesture reports scale
+  /// relative to its own start, not to the last committed value.
+  private var zoomAtGestureStart: CGFloat = 1
+
+  var maxIPhoneZoom: CGFloat { iPhoneCameraManager?.maxAvailableZoom ?? 1 }
+
+  func beginIPhoneZoomGesture() {
+    zoomAtGestureStart = iPhoneZoom
+  }
+
+  func updateIPhoneZoom(scale: CGFloat) {
+    guard let camera = iPhoneCameraManager else { return }
+    let target = min(max(zoomAtGestureStart * scale, 1), camera.maxAvailableZoom)
+    iPhoneZoom = target
+    camera.setZoom(target)
+  }
+
   // CPU-based CIContext for rendering decoded pixel buffers in background
   private let cpuCIContext = CIContext(options: [.useSoftwareRenderer: true])
-  // Decompresses HEVC/H.264 samples into pixel buffers. The SDK returns
-  // compressed samples for the hvc1 codec, and for raw once backgrounded.
+  // VideoDecoder for decompressing HEVC/H.264 frames in background
   private let videoDecoder = VideoDecoder()
-  private var decodedFrameCount = 0
+  private var backgroundFrameCount = 0
   private var bgDiagLogged = false
-  // Throttles the (redundant, expensive) UIImage preview so it can't saturate
-  // the main thread; the LiveKit feed itself is never throttled.
-  private var previewThrottle: Int = 0
-  // Requested glasses frame rate. ONLY 2, 7, 15, 24 and 30 are legal values
-  // (Meta's camera-streaming docs); anything else is snapped to a rung. We had
-  // asked for 5 and then 3, which is why the delivered rate sat at ~2fps no
-  // matter what we changed. That was our request being rounded down, NOT the
-  // link starving, so it was never evidence about available bandwidth.
-  //
-  // 15. Meta's docs say the delivered image can look worse than the reported
-  // tier because per-frame compression adapts to the Bluetooth Classic budget,
-  // and that asking for less yields higher visual quality per frame. At 30 the
-  // link opened at 720x1280, then laddered to 504x896 and spent the remaining
-  // bandwidth on frame count rather than frame quality. 15 is the rung below:
-  // still a large enough request to negotiate up, but leaving more bits per
-  // frame, which is what a vision model reading stills actually wants. It also
-  // halves the software decode cost while the screen is locked.
-  private let requestedFrameRate: UInt = 15
-  private var fpsCount: Int = 0
-  private var fpsWindowStart: Date = .now
-  // One-shot guards so the compressed-frame path reports itself once, not per frame.
-  private var loggedUndecodedFrame = false
-  private var loggedDecodeError = false
 
   init(wearables: WearablesInterface?) {
     self.wearables = wearables
@@ -142,157 +137,46 @@ class StreamSessionViewModel: ObservableObject {
     setupVideoDecoder()
   }
 
-  /// Bridge to the LiveKit call: every decoded glasses frame is also handed
-  /// here, so the room publishes exactly what the glasses see.
-  var onDecodedFrame: ((CVPixelBuffer) -> Void)?
-
   private func setupVideoDecoder() {
     videoDecoder.setFrameCallback { [weak self] decodedFrame in
       Task { @MainActor [weak self] in
         guard let self else { return }
         let pixelBuffer = decodedFrame.pixelBuffer
-        // Straight into the room. Deliberately no CPU CIContext render here:
-        // with a compressed codec this is the hot path for every frame, and a
-        // per-frame software image conversion is what saturated the main thread
-        // before (the freeze, then the watchdog kill).
-        self.onDecodedFrame?(pixelBuffer)
-        self.decodedFrameCount &+= 1
-        // Every ~5s at 2fps, tagged with app state, so a locked-screen run
-        // shows whether VideoToolbox keeps decoding while backgrounded.
-        if self.decodedFrameCount <= 3 || self.decodedFrameCount % 10 == 0 {
-          NSLog("[Stream] decoded frame #%d (%dx%d) app=%@", self.decodedFrameCount,
-                CVPixelBufferGetWidth(pixelBuffer), CVPixelBufferGetHeight(pixelBuffer),
-                UIApplication.shared.applicationState == .background ? "background" : "foreground")
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        if let cgImage = self.cpuCIContext.createCGImage(ciImage, from: rect) {
+          let image = UIImage(cgImage: cgImage)
+          self.geminiSessionVM?.sendVideoFrameIfThrottled(image: image)
+          if self.backgroundFrameCount <= 5 || self.backgroundFrameCount % 120 == 0 {
+            NSLog("[Stream] Background frame #%d decoded and forwarded (%dx%d)",
+                  self.backgroundFrameCount, width, height)
+          }
         }
       }
     }
   }
 
-  /// Store the resolution to use for the next stream. In 0.9 the config is applied
-  /// when the camera is added, so this only takes effect when not streaming.
+  /// Store the resolution for the next stream. In DAT 1.x the configuration is
+  /// applied when the camera is added, so this only takes effect when not streaming.
   func updateResolution(_ resolution: StreamingResolution) {
     guard !isStreaming else { return }
     selectedResolution = resolution
     NSLog("[Stream] Resolution changed to %@", resolutionLabel)
   }
 
+  /// 720x1280 rather than 360x640: at the low tier printed text is a few pixels
+  /// tall before JPEG halves it again. 15 fps (legal rungs: 2, 7, 15, 24, 30)
+  /// leaves more of the Bluetooth budget per frame, and a vision model reading
+  /// stills wants sharper frames, not more of them.
   private func streamConfig() -> StreamConfiguration {
-    // 720x1280 (.high) for the most detail the glasses will stream. A low frame
-    // rate trades motion smoothness for sharper frames on the link, which suits
-    // a vision model that reads stills.
-    //
-    // hvc1 (HEVC) rather than raw: raw 720x1280 NV12 is ~1.38MB per frame
-    // (~33Mbps at 3fps), far more than the glasses link carries, so the SDK
-    // laddered the source down to 504x896 and still only delivered ~2fps no
-    // matter what frame rate was requested. HEVC is roughly 10-30x smaller, so
-    // the top tier should fit. VideoFrame exposes the same sampleBuffer either
-    // way; if these arrive still-compressed the frame handler logs it once and
-    // no video flows, which is the signal to go back to .raw.
-    // What every tier actually resolves to on this SDK and device. If .high is
-    // not 720x1280 here, then 504x896 was the ceiling all along and there was
-    // never a step-down to chase.
-    NSLog("[Stream] SDK resolution tiers: %@ | requesting %@ @ %u fps, codec hvc1",
-          StreamingResolution.allCases
-            .map { "\($0)=\($0.videoFrameSize.width)x\($0.videoFrameSize.height)" }
-            .joined(separator: " "),
-          resolutionLabel, requestedFrameRate)
-    return StreamConfiguration(
-      videoCodec: VideoCodec.hvc1,
-      resolution: selectedResolution,
-      frameRate: requestedFrameRate)
+    StreamConfiguration(videoCodec: .raw, resolution: selectedResolution, frameRate: 15)
   }
 
-  private func observeSession(_ session: DeviceSession) {
-    sessionStateListenerToken = session.statePublisher.listen { [weak self] state in
-      Task { @MainActor [weak self] in
-        self?.handleSessionState(state)
-      }
-    }
-  }
-
-  private func handleSessionState(_ state: DeviceSessionState) {
-    switch state {
-    case .started:
-      // A camera can only be added to a started session; start it now if the user
-      // asked to stream and one isn't already attached.
-      if wantsStream, camera == nil {
-        beginStream()
-      }
-    case .idle, .stopped:
-      camera = nil
-      deviceSession = nil
-      currentVideoFrame = nil
-      if userWantsCall {
-        // Stream stopped mid-call, almost always because the glasses came off
-        // or folded (their camera cuts when doffed). Keep the call alive and
-        // keep retrying, but the actionable prompt is "put them on," not a
-        // "reconnecting" message that implies the link itself dropped.
-        glassesIssue = nil
-        streamingStatus = .waiting
-        scheduleReconnect()
-      } else {
-        wantsStream = false
-        streamingStatus = .stopped
-      }
-    case .starting, .stopping:
-      streamingStatus = .waiting
-    case .paused:
-      streamingStatus = .waiting
-    }
-  }
-
-  /// Adds a camera to the started session and wires its stream's listeners, then
-  /// starts it. The video frames flow through `camera.stream.videoFramePublisher`.
-  private func beginStream() {
-    guard let session = deviceSession, session.state == .started else { return }
-    do {
-      guard let newCamera = try session.addCamera(config: streamConfig()) else {
-        glassesIssue = .reconnecting
-        return
-      }
-      camera = newCamera
-      attachStreamListeners(to: newCamera.stream)
-      // Subscribe before start() so no initial state transitions are missed.
-      // Meta's ordering rule: the glasses HFP microphone must be configured and
-      // its route settled BEFORE the camera stream starts, or the audio route
-      // can fail silently and the call comes out of the phone instead.
-      Task { @MainActor [weak self] in
-        await self?.prepareGlassesAudioRoute()
-        newCamera.stream.start()
-      }
-    } catch {
-      camera = nil
-      // Sleeping or out-of-range glasses are a wait, not a hard error.
-      glassesIssue = mapDeviceSessionError(error)
-    }
-  }
-
-  /// Selects the glasses HFP microphone and lets the route settle before the
-  /// camera stream starts, which is the order Meta's DAT guidance requires.
-  /// Best effort by design: the audio session category and activation belong to
-  /// LiveKit's AudioManager, which only comes up once the call starts, so this
-  /// pre-selects the input and the call path re-checks it afterwards. Skipping
-  /// an input that is already routed is deliberate, since re-selecting a live
-  /// input is the route churn that has made the glasses go deaf before.
-  private func prepareGlassesAudioRoute() async {
-    let session = AVAudioSession.sharedInstance()
-    guard let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else {
-      NSLog("[Audio] no glasses HFP input yet; starting stream without it")
-      return
-    }
-    if session.currentRoute.inputs.contains(where: { $0.portType == .bluetoothHFP }) {
-      NSLog("[Audio] glasses HFP already routed before stream start")
-      return
-    }
-    try? session.setPreferredInput(hfp)
-    try? await Task.sleep(nanoseconds: 1_500_000_000)
-    let routed = session.currentRoute.inputs.contains { $0.portType == .bluetoothHFP }
-    NSLog("[Audio] pre-stream HFP select, routed=%@", routed ? "yes" : "no")
-  }
-
-  private func attachStreamListeners(to stream: MWDATCamera.Stream) {
-    // Subscribe to stream state changes using the DAT SDK listener pattern
-    stateListenerToken = stream.statePublisher.listen { [weak self] state in
+  private func attachListeners(to streamSession: MWDATCamera.Stream) {
+    // Subscribe to session state changes using the DAT SDK listener pattern
+    stateListenerToken = streamSession.statePublisher.listen { [weak self] state in
       Task { @MainActor [weak self] in
         self?.updateStatusFromState(state)
       }
@@ -301,138 +185,98 @@ class StreamSessionViewModel: ObservableObject {
     // Subscribe to video frames from the device camera
     // This callback fires whether the app is in the foreground or background,
     // enabling continuous streaming even when the screen is locked.
-    videoFrameListenerToken = stream.videoFramePublisher.listen { [weak self] videoFrame in
+    videoFrameListenerToken = streamSession.videoFramePublisher.listen { [weak self] videoFrame in
       Task { @MainActor [weak self] in
         guard let self else { return }
 
-        // Feed LiveKit every frame -- this is the call's actual video and must
-        // run at full frame rate. A decoded frame carries the pixel buffer
-        // directly; hand it straight to the room in both foreground and
-        // background so the agent keeps seeing the glasses with the screen off.
-        let pixelBuffer = CMSampleBufferGetImageBuffer(videoFrame.sampleBuffer)
-        if let pixelBuffer {
-          self.onDecodedFrame?(pixelBuffer)
-        } else {
-          // Compressed sample. The SDK hands these back for hvc1, and for raw
-          // too once the app is backgrounded. VideoDecoder turns them into
-          // pixel buffers and its callback forwards them on from there.
-          if !self.loggedUndecodedFrame {
-            self.loggedUndecodedFrame = true
-            NSLog("[Stream] compressed frames, decoding via VideoDecoder")
-          }
-          do {
-            try self.videoDecoder.decode(videoFrame.sampleBuffer)
-          } catch {
-            if !self.loggedDecodeError {
-              self.loggedDecodeError = true
-              NSLog("[Stream] frame decode failed: %@ -- revert videoCodec to .raw",
-                    String(describing: error))
+        let isInBackground = UIApplication.shared.applicationState == .background
+
+        if !isInBackground {
+          self.backgroundFrameCount = 0
+          self.bgDiagLogged = false
+          if let image = videoFrame.makeUIImage() {
+            self.currentVideoFrame = image
+            if !self.hasReceivedFirstFrame {
+              self.hasReceivedFirstFrame = true
             }
+            self.geminiSessionVM?.sendVideoFrameIfThrottled(image: image)
           }
-        }
-        if !self.hasReceivedFirstFrame {
-          self.hasReceivedFirstFrame = true
-          self.fpsWindowStart = .now
-          if let pb = pixelBuffer {
-            NSLog("[Stream] first glasses frame %dx%d (config %@)",
-                  CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb), self.resolutionLabel)
+        } else {
+          // In background: makeUIImage() uses VideoToolbox GPU rendering which iOS suspends.
+          // Instead, use our VideoDecoder (VTDecompressionSession) to decode compressed
+          // frames into pixel buffers, then convert via CPU CIContext.
+          self.backgroundFrameCount += 1
+
+          let sampleBuffer = videoFrame.sampleBuffer
+          let hasCompressedData = CMSampleBufferGetDataBuffer(sampleBuffer) != nil
+
+          if hasCompressedData {
+            // Compressed frame (HEVC/H.264) - decode via VTDecompressionSession
+            do {
+              try self.videoDecoder.decode(sampleBuffer)
+            } catch {
+              if self.backgroundFrameCount <= 5 || self.backgroundFrameCount % 120 == 0 {
+                NSLog("[Stream] Background frame #%d decode error: %@",
+                      self.backgroundFrameCount, String(describing: error))
+              }
+            }
+          } else if let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            // Raw pixel buffer - convert directly via CPU CIContext
+            let width = CVPixelBufferGetWidth(pixelBuffer)
+            let height = CVPixelBufferGetHeight(pixelBuffer)
+            let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+            let rect = CGRect(x: 0, y: 0, width: width, height: height)
+            if let cgImage = self.cpuCIContext.createCGImage(ciImage, from: rect) {
+              let image = UIImage(cgImage: cgImage)
+              self.geminiSessionVM?.sendVideoFrameIfThrottled(image: image)
+            }
+            self.videoDecoder.invalidateSession()
           }
-        }
-        // Report the actual delivered frame rate so we can see whether the
-        // glasses honor the requested fps or clamp it to their floor.
-        self.fpsCount += 1
-        let fpsElapsed = Date.now.timeIntervalSince(self.fpsWindowStart)
-        if fpsElapsed >= 3 {
-          var srcDims = "?x?"
-          if let pb = CMSampleBufferGetImageBuffer(videoFrame.sampleBuffer) {
-            srcDims = "\(CVPixelBufferGetWidth(pb))x\(CVPixelBufferGetHeight(pb))"
-          }
-          // Source == what the preview renders and what LiveKit is fed. If it
-          // is below the requested label, the Bluetooth link auto-laddered the
-          // glasses resolution down (not the phone-to-server leg).
-          NSLog("[Stream] delivered %.1f fps (requested %u), source %@ (requested %@) app=%@",
-                Double(self.fpsCount) / fpsElapsed, self.requestedFrameRate, srcDims, self.resolutionLabel,
-                UIApplication.shared.applicationState == .background ? "background" : "foreground")
-          self.fpsCount = 0
-          self.fpsWindowStart = .now
-        }
-        // The UIImage preview is only for the legacy StreamView; LiveKit renders
-        // the track itself during a call, so makeUIImage (a GPU->CPU render) is
-        // redundant here. Throttle it to a few fps and skip it while backgrounded
-        // so 24fps of it can't saturate the main thread and trip the watchdog
-        // (the freeze then SIGKILL).
-        self.previewThrottle &+= 1
-        if self.previewThrottle % 6 == 0,
-           UIApplication.shared.applicationState != .background,
-           let image = videoFrame.makeUIImage() {
-          self.currentVideoFrame = image
         }
       }
     }
 
     // Subscribe to streaming errors
-    errorListenerToken = stream.errorPublisher.listen { [weak self] error in
+    errorListenerToken = streamSession.errorPublisher.listen { [weak self] error in
       Task { @MainActor [weak self] in
         guard let self else { return }
-        // One voice: glasses-state conditions render as placeholder text on
-        // the call screen, never as alert dialogs. Sleeping/absent glasses are
-        // a plain wait; everything else maps to a typed issue.
-        switch error {
-        case .deviceNotConnected, .deviceNotFound:
-          self.glassesIssue = nil
-        case .hingesClosed:
-          self.glassesIssue = .hingesClosed
-        case .permissionDenied:
-          self.glassesIssue = .permissionNeeded
-        default:
-          self.glassesIssue = .reconnecting
+        // Suppress device-not-found errors when user hasn't started streaming yet
+        if self.streamingStatus == .stopped {
+          if case .deviceNotConnected = error { return }
+          if case .deviceNotFound = error { return }
+        }
+        let newErrorMessage = formatStreamingError(error)
+        if newErrorMessage != self.errorMessage {
+          showError(newErrorMessage)
         }
       }
     }
 
-    // Do not seed from stream.state here: a freshly created camera's stream is
-    // .stopped until start(), and seeding that would flip streamingStatus to
-    // .stopped mid-startup. The statePublisher above delivers the real
-    // transitions (.starting -> .streaming) right after start().
+    updateStatusFromState(streamSession.state)
 
     // Subscribe to photo capture events
-    photoDataListenerToken = stream.photoDataPublisher.listen { [weak self] photoData in
+    photoDataListenerToken = streamSession.photoDataPublisher.listen { [weak self] photoData in
       Task { @MainActor [weak self] in
         guard let self else { return }
         guard let uiImage = UIImage(data: photoData.data) else { return }
-        // Photos travel a separate path from the video stream (the SDK pauses
-        // streaming during capture so the still gets the whole link), so they
-        // are not bound by the StreamingResolution tier. If this prints much
-        // larger than the stream, routing the model's detail requests through
-        // capturePhoto beats fighting the stream tier.
-        NSLog("[Photo] captured %.0fx%.0f (%d KB) -- stream tier is %@",
-              uiImage.size.width * uiImage.scale, uiImage.size.height * uiImage.scale,
-              photoData.data.count / 1024, self.resolutionLabel)
+        // An agent-initiated capture is answering a question, not something the
+        // user asked to see -- deliver it and stay out of the way.
+        if let waiting = self.pendingStillContinuation {
+          self.pendingStillContinuation = nil
+          waiting.resume(returning: uiImage)
+          return
+        }
         self.capturedPhoto = uiImage
         self.showPhotoPreview = true
       }
     }
   }
 
-  /// Glasses-state conditions the call screen's placeholder can name --
-  /// the app's own voice, replacing the sample's alert dialogs.
-  enum GlassesIssue: Equatable {
-    case sdkUnavailable
-    case permissionNeeded
-    case hingesClosed
-    case reconnecting
-  }
-
-  @Published var glassesIssue: GlassesIssue?
-
   func handleStartStreaming() async {
-    glassesIssue = nil
     guard let wearables else {
-      glassesIssue = .sdkUnavailable
+      showError("The glasses SDK is not available on this device.")
       return
     }
-    userWantsCall = true
-    reconnectTask?.cancel()
     let permission = Permission.camera
     do {
       let status = try await wearables.checkPermissionStatus(permission)
@@ -445,64 +289,91 @@ class StreamSessionViewModel: ObservableObject {
         await startSession()
         return
       }
-      glassesIssue = .permissionNeeded
+      showError("Permission denied")
     } catch {
-      // Sleeping or out-of-range glasses are a wait state, not an error.
-      let text = String(describing: error).lowercased()
-      if text.contains("powered off") || text.contains("disconnected") || text.contains("no device") {
-        NSLog("[Stream] glasses unavailable, waiting: %@", String(describing: error))
-        glassesIssue = nil
-      } else {
-        glassesIssue = .reconnecting
-      }
+      showError("Permission error: \(String(describing: error))")
     }
   }
 
-  /// Creates and starts the DeviceSession, then streams once it reaches `.started`.
   func startSession() async {
-    guard let wearables, let deviceSelector else {
-      glassesIssue = .sdkUnavailable
-      return
-    }
-    guard deviceSession == nil else {
-      // Session already up; just (re)start the camera if needed.
-      wantsStream = true
-      if deviceSession?.state == .started, camera == nil {
-        beginStream()
-      }
-      return
-    }
+    guard let wearables, let deviceSelector else { return }
     wantsStream = true
+    if let session = deviceSession {
+      if session.state == .started, camera == nil { beginStream() }
+      return
+    }
+    streamingStatus = .waiting
     do {
       let session = try wearables.createSession(deviceSelector: deviceSelector)
       deviceSession = session
-      // Subscribe before start() so no initial state transitions are missed.
       observeSession(session)
-      streamingStatus = .waiting
       try session.start()
     } catch {
-      glassesIssue = mapDeviceSessionError(error)
+      wantsStream = false
       deviceSession = nil
-      if userWantsCall {
-        // Transient create/start failure during a call: keep the call alive and
-        // keep retrying instead of ending it.
-        streamingStatus = .waiting
-        scheduleReconnect()
-      } else {
-        wantsStream = false
-        streamingStatus = .stopped
+      streamingStatus = .stopped
+      showError(formatSessionError(error))
+    }
+  }
+
+  private func observeSession(_ session: DeviceSession) {
+    sessionStateListenerToken = session.statePublisher.listen { [weak self] state in
+      Task { @MainActor [weak self] in
+        self?.handleSessionState(state)
+      }
+    }
+    sessionErrorListenerToken = session.errorPublisher.listen { [weak self] error in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        NSLog("[Stream] Device session error: %@", String(describing: error))
+        self.showError(self.formatSessionError(error))
       }
     }
   }
 
-  private func mapDeviceSessionError(_ error: DeviceSessionError) -> GlassesIssue? {
-    switch error {
-    case .noEligibleDevice:
-      // No glasses in range/awake: a plain wait, not a hard error.
-      return nil
-    default:
-      return .reconnecting
+  private func handleSessionState(_ state: DeviceSessionState) {
+    NSLog("[Stream] Device session state: %@", String(describing: state))
+    switch state {
+    case .started:
+      if wantsStream, camera == nil { beginStream() }
+    case .stopped:
+      tearDownGlassesStream()
+    case .idle, .starting, .paused, .stopping:
+      if wantsStream { streamingStatus = .waiting }
+    @unknown default:
+      break
     }
+  }
+
+  /// Adds a camera to the started session, wires its stream and starts it.
+  private func beginStream() {
+    guard let session = deviceSession, session.state == .started else { return }
+    do {
+      guard let newCamera = try session.addCamera(config: streamConfig()) else {
+        showError("The glasses did not provide a camera.")
+        return
+      }
+      camera = newCamera
+      attachListeners(to: newCamera.stream)
+      newCamera.stream.start()
+    } catch {
+      showError(formatSessionError(error))
+    }
+  }
+
+  private func tearDownGlassesStream() {
+    stateListenerToken = nil
+    videoFrameListenerToken = nil
+    errorListenerToken = nil
+    photoDataListenerToken = nil
+    sessionStateListenerToken = nil
+    sessionErrorListenerToken = nil
+    camera = nil
+    deviceSession = nil
+    wantsStream = false
+    currentVideoFrame = nil
+    hasReceivedFirstFrame = false
+    streamingStatus = .stopped
   }
 
   private func showError(_ message: String) {
@@ -510,41 +381,56 @@ class StreamSessionViewModel: ObservableObject {
     showError = true
   }
 
-  /// Stops the camera stream and ends the device session. `stop()` is terminal
-  /// and cascades to the stream; the state observers clear our references.
   func stopSession() async {
-    // User hang-up: stop recovering, then tear down.
-    userWantsCall = false
-    reconnectTask?.cancel()
-    reconnectTask = nil
-    wantsStream = false
-    if let camera {
-      camera.stop()
+    if streamingMode == .iPhone {
+      stopIPhoneSession()
+      return
     }
+    wantsStream = false
+    camera?.stream.stop()
+    camera?.stop()
     deviceSession?.stop()
+    tearDownGlassesStream()
   }
 
-  /// Recover a dropped glasses stream while the user is still in a call, without
-  /// killing the LiveKit call (audio keeps going). Retries on a slow cadence
-  /// until streaming resumes or the user hangs up.
-  private func scheduleReconnect() {
-    guard userWantsCall else { return }
-    reconnectTask?.cancel()
-    reconnectTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: 1_500_000_000)
-      guard let self, !Task.isCancelled, self.userWantsCall,
-            self.streamingStatus != .streaming else { return }
-      NSLog("[Stream] auto-reconnect")
-      if self.deviceSession == nil {
-        await self.startSession()
-      } else if self.camera == nil, self.deviceSession?.state == .started {
-        self.beginStream()
-      }
-      // Keep trying until frames flow again or the user hangs up.
-      if self.streamingStatus != .streaming, self.userWantsCall {
-        self.scheduleReconnect()
+  // MARK: - iPhone Camera Mode
+
+  func handleStartIPhone() async {
+    let granted = await IPhoneCameraManager.requestPermission()
+    if granted {
+      startIPhoneSession()
+    } else {
+      showError("Camera permission denied. Please grant access in Settings.")
+    }
+  }
+
+  private func startIPhoneSession() {
+    streamingMode = .iPhone
+    let camera = IPhoneCameraManager()
+    camera.onFrameCaptured = { [weak self] image in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        self.currentVideoFrame = image
+        if !self.hasReceivedFirstFrame {
+          self.hasReceivedFirstFrame = true
+        }
+        self.geminiSessionVM?.sendVideoFrameIfThrottled(image: image)
       }
     }
+    camera.start()
+    iPhoneCameraManager = camera
+    streamingStatus = .streaming
+    NSLog("[Stream] iPhone camera mode started")
+  }
+
+  private func stopIPhoneSession() {
+    iPhoneCameraManager?.stop()
+    iPhoneCameraManager = nil
+    currentVideoFrame = nil
+    hasReceivedFirstFrame = false
+    streamingStatus = .stopped
+    streamingMode = .glasses
+    NSLog("[Stream] iPhone camera mode stopped")
   }
 
   func dismissError() {
@@ -553,7 +439,37 @@ class StreamSessionViewModel: ObservableObject {
   }
 
   func capturePhoto() {
-    _ = camera?.stream.capturePhoto(format: .jpeg)
+    camera?.stream.capturePhoto(format: .jpeg)
+  }
+
+  private var pendingStillContinuation: CheckedContinuation<UIImage?, Never>?
+
+  /// Full-resolution still for the model to read, rather than a downscaled
+  /// stream frame. Returns nil if the capture fails or the glasses never answer;
+  /// a hung continuation would leave a tool call outstanding forever.
+  func captureStillForAgent(timeout: TimeInterval = 6) async -> UIImage? {
+    // Phone mode: the converted frame is already 1920x1080 off the same sensor
+    // the preview shows, so it is the sharp still -- no photo round-trip needed.
+    if streamingMode == .iPhone { return currentVideoFrame }
+    guard let streamSession = camera?.stream else { return nil }
+    if pendingStillContinuation != nil { return nil }
+
+    let image = await withCheckedContinuation { (cont: CheckedContinuation<UIImage?, Never>) in
+      pendingStillContinuation = cont
+      guard streamSession.capturePhoto(format: .jpeg) else {
+        pendingStillContinuation = nil
+        cont.resume(returning: nil)
+        return
+      }
+      Task { @MainActor in
+        try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+        if let stale = self.pendingStillContinuation {
+          self.pendingStillContinuation = nil
+          stale.resume(returning: nil)
+        }
+      }
+    }
+    return image
   }
 
   func dismissPhotoPreview() {
@@ -565,21 +481,66 @@ class StreamSessionViewModel: ObservableObject {
     switch state {
     case .stopped:
       currentVideoFrame = nil
-      if userWantsCall {
-        // Stream dropped mid-call, usually the glasses coming off or folding.
-        // Keep the call alive and keep retrying; prompt the user to put them
-        // on rather than showing a "reconnecting" message.
-        glassesIssue = nil
-        streamingStatus = .waiting
-        scheduleReconnect()
-      } else {
-        streamingStatus = .stopped
-      }
+      streamingStatus = .stopped
     case .waitingForDevice, .starting, .stopping, .paused:
       streamingStatus = .waiting
     case .streaming:
       streamingStatus = .streaming
-      glassesIssue = nil
+    @unknown default:
+      streamingStatus = .waiting
+    }
+  }
+
+  private func formatStreamingError(_ error: StreamError) -> String {
+    switch error {
+    case .internalError:
+      return "An internal error occurred. Please try again."
+    case .deviceNotFound:
+      return "Device not found. Please ensure your device is connected."
+    case .deviceNotConnected:
+      return "Device not connected. Please check your connection and try again."
+    case .timeout:
+      return "The operation timed out. Please try again."
+    case .videoStreamingError:
+      return "Video streaming failed. Please try again."
+    case .audioStreamingError:
+      return "Audio streaming failed. Please try again."
+    case .permissionDenied:
+      return "Camera permission denied. Please grant permission in Settings."
+    case .hingesClosed:
+      return "The hinges on the glasses were closed. Please open the hinges and try again."
+    case .thermalHot:
+      return "The glasses are too hot to stream. Let them cool down and try again."
+    case .batteryLow:
+      return "The glasses battery is too low to stream. Please charge them."
+    case .peakPowerLimit:
+      return "The glasses hit their power limit. Please try again in a moment."
+    case .photoCaptureFailed:
+      return "Taking a photo failed. Please try again."
+    @unknown default:
+      return "An unknown streaming error occurred."
+    }
+  }
+
+  private func formatSessionError(_ error: Error) -> String {
+    guard let error = error as? DeviceSessionError else {
+      return "Glasses error: \(String(describing: error))"
+    }
+    switch error {
+    case .notRegistered:
+      return "The app is not connected to Meta AI yet. Tap Connect my glasses first."
+    case .insufficientSDKVersion:
+      return "This app is too old for your glasses. It needs a newer Meta Wearables SDK."
+    case .datAppOnTheGlassesUpdateRequired:
+      return "The glasses need an update. Update them in the Meta AI app and try again."
+    case .noEligibleDevice:
+      return "No glasses found. Make sure they are on, unfolded and connected to Meta AI."
+    case .thermalCritical, .thermalEmergency:
+      return "The glasses are too hot. Let them cool down and try again."
+    case .batteryCritical:
+      return "The glasses battery is too low. Please charge them."
+    default:
+      return "Glasses error: \(error.description)"
     }
   }
 }

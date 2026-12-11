@@ -12,7 +12,7 @@
 // Specialized button component for mock device controls in the debug interface.
 //
 
-#if canImport(MWDATMockDevice)
+#if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
 
 import SwiftUI
 

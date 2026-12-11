@@ -14,7 +14,7 @@
 // without requiring physical Meta hardware.
 //
 
-#if canImport(MWDATMockDevice)
+#if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
 
 import Foundation
 import SwiftUI

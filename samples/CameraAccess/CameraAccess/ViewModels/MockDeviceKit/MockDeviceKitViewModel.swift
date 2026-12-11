@@ -14,7 +14,7 @@
 // streaming, photo capture, and device management workflows without physical hardware.
 //
 
-#if canImport(MWDATMockDevice)
+#if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
 
 import Foundation
 import MWDATMockDevice
