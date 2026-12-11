@@ -6,6 +6,11 @@ workflows:
     environment:
       xcode: latest
     scripts:
+      - name: Wersja z bezposrednim Gemini (1db325a)
+        script: |
+          git fetch --depth=1 origin 1db325a2f2012ced13957305c02b32ce003ebedb
+          rm -rf samples/CameraAccess
+          git checkout FETCH_HEAD -- samples/CameraAccess
       - name: Build (bez podpisu)
         script: |
           cd samples/CameraAccess
