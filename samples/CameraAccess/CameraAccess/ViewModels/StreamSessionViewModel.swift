@@ -114,6 +114,8 @@ class StreamSessionViewModel: ObservableObject {
   // VideoDecoder for decompressing HEVC/H.264 frames in background
   private let videoDecoder = VideoDecoder()
   private var backgroundFrameCount = 0
+  private var diagFrameCount = 0
+  private var diagNilImages = 0
   private var bgDiagLogged = false
 
   init(wearables: WearablesInterface?) {
@@ -128,6 +130,7 @@ class StreamSessionViewModel: ObservableObject {
       deviceMonitorTask = Task { @MainActor in
         for await device in selector.activeDeviceStream() {
           self.hasActiveDevice = device != nil
+          DiagLog.log("Active device: \(device ?? "none")")
         }
       }
     } else {
@@ -177,6 +180,7 @@ class StreamSessionViewModel: ObservableObject {
   private func attachListeners(to streamSession: MWDATCamera.Stream) {
     // Subscribe to session state changes using the DAT SDK listener pattern
     stateListenerToken = streamSession.statePublisher.listen { [weak self] state in
+      DiagLog.log("Stream state: \(state)")
       Task { @MainActor [weak self] in
         self?.updateStatusFromState(state)
       }
@@ -191,10 +195,20 @@ class StreamSessionViewModel: ObservableObject {
 
         let isInBackground = UIApplication.shared.applicationState == .background
 
+        self.diagFrameCount += 1
+        if self.diagFrameCount == 1 || self.diagFrameCount % 150 == 0 {
+          DiagLog.log("Video frame #\(self.diagFrameCount) received (background: \(isInBackground))")
+        }
         if !isInBackground {
           self.backgroundFrameCount = 0
           self.bgDiagLogged = false
-          if let image = videoFrame.makeUIImage() {
+          let madeImage = videoFrame.makeUIImage()
+          if madeImage == nil, self.diagNilImages < 3 {
+            self.diagNilImages += 1
+            let hasData = CMSampleBufferGetDataBuffer(videoFrame.sampleBuffer) != nil
+            DiagLog.log("Frame could not be turned into an image (compressed data: \(hasData))")
+          }
+          if let image = madeImage {
             self.currentVideoFrame = image
             if !self.hasReceivedFirstFrame {
               self.hasReceivedFirstFrame = true
@@ -238,6 +252,7 @@ class StreamSessionViewModel: ObservableObject {
 
     // Subscribe to streaming errors
     errorListenerToken = streamSession.errorPublisher.listen { [weak self] error in
+      DiagLog.log("Stream error: \(String(describing: error))")
       Task { @MainActor [weak self] in
         guard let self else { return }
         // Suppress device-not-found errors when user hasn't started streaming yet
@@ -278,19 +293,23 @@ class StreamSessionViewModel: ObservableObject {
       return
     }
     let permission = Permission.camera
+    DiagLog.log("Start streaming tapped")
     do {
       let status = try await wearables.checkPermissionStatus(permission)
+      DiagLog.log("Camera permission: \(status)")
       if status == .granted {
         await startSession()
         return
       }
       let requestStatus = try await wearables.requestPermission(permission)
+      DiagLog.log("Camera permission after request: \(requestStatus)")
       if requestStatus == .granted {
         await startSession()
         return
       }
       showError("Permission denied")
     } catch {
+      DiagLog.log("Permission error: \(String(describing: error))")
       showError("Permission error: \(String(describing: error))")
     }
   }
@@ -305,10 +324,13 @@ class StreamSessionViewModel: ObservableObject {
     streamingStatus = .waiting
     do {
       let session = try wearables.createSession(deviceSelector: deviceSelector)
+      DiagLog.log("Device session created for \(session.deviceId)")
       deviceSession = session
       observeSession(session)
       try session.start()
+      DiagLog.log("Device session start() OK, state \(session.state)")
     } catch {
+      DiagLog.log("Device session failed: \(String(describing: error))")
       wantsStream = false
       deviceSession = nil
       streamingStatus = .stopped
@@ -325,14 +347,14 @@ class StreamSessionViewModel: ObservableObject {
     sessionErrorListenerToken = session.errorPublisher.listen { [weak self] error in
       Task { @MainActor [weak self] in
         guard let self else { return }
-        NSLog("[Stream] Device session error: %@", String(describing: error))
+        DiagLog.log("Device session error: \(String(describing: error))")
         self.showError(self.formatSessionError(error))
       }
     }
   }
 
   private func handleSessionState(_ state: DeviceSessionState) {
-    NSLog("[Stream] Device session state: %@", String(describing: state))
+    DiagLog.log("Device session state: \(state)")
     switch state {
     case .started:
       if wantsStream, camera == nil { beginStream() }
@@ -349,14 +371,18 @@ class StreamSessionViewModel: ObservableObject {
   private func beginStream() {
     guard let session = deviceSession, session.state == .started else { return }
     do {
-      guard let newCamera = try session.addCamera(config: streamConfig()) else {
+      let config = streamConfig()
+      guard let newCamera = try session.addCamera(config: config) else {
+        DiagLog.log("addCamera returned nil")
         showError("The glasses did not provide a camera.")
         return
       }
       camera = newCamera
       attachListeners(to: newCamera.stream)
       newCamera.stream.start()
+      DiagLog.log("Camera added (\(config.resolution), \(config.frameRate) fps, \(config.videoCodec)); stream.start()")
     } catch {
+      DiagLog.log("addCamera failed: \(String(describing: error))")
       showError(formatSessionError(error))
     }
   }

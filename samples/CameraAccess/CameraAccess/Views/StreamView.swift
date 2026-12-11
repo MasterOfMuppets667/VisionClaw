@@ -112,9 +112,18 @@ struct StreamView: View {
         }
         .edgesIgnoringSafeArea(.all)
       } else {
-        ProgressView()
-          .scaleEffect(1.5)
-          .foregroundColor(.white)
+        VStack(spacing: 14) {
+          ProgressView()
+            .scaleEffect(1.5)
+            .tint(.white)
+          Text("Czekam na obraz z okularów")
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.8))
+          DiagnosticsPanel(registrationState: "registered", deviceCount: -1)
+            .frame(maxHeight: 300)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 70)
       }
 
       // Transcripts + speaking indicator
