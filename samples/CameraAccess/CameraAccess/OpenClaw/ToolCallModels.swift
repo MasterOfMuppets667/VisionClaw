@@ -91,8 +91,38 @@ enum ToolDeclarations {
   /// `listCalendarEvents` / `createCalendarEvent` stay defined for the
   /// on-device path; add them back here to switch EventKit back on.
   static func allDeclarations() -> [[String: Any]] {
-    return [execute, lookCloselyDeclaration, createReminder]
+    // `execute` (the OpenClaw action agent) is left out: this build has no agent
+    // backend, so every call to it failed. deep_think exists only with a Claude key.
+    var tools: [[String: Any]] = [lookCloselyDeclaration, createReminder]
+    if ClaudeThinker.isConfigured { tools.insert(deepThink, at: 0) }
+    return tools
   }
+
+  /// Hands a hard task to Claude with a sharp photo; Gemini reads the answer back.
+  static let deepThink: [String: Any] = [
+    "name": "deep_think",
+    "description": "Send a task that needs careful reasoning to Claude, a stronger model that thinks it through "
+      + "and sees a sharp photo from the glasses. Use for solving problems, tests or calculations, analysing "
+      + "or precisely translating a document or longer text, comparing options, multi-step questions, or when "
+      + "the user asks you to think it over. Not for small talk, quick descriptions or live speech translation. "
+      + "Say a short 'Chwilę, sprawdzam' before calling. Read the returned answer aloud in Polish without "
+      + "changing its facts or numbers.",
+    "parameters": [
+      "type": "object",
+      "properties": [
+        "question": [
+          "type": "string",
+          "description": "The user's full question with any context from the conversation needed to answer it."
+        ],
+        "include_photo": [
+          "type": "boolean",
+          "description": "Attach a sharp photo of what the user is looking at. Default true; false only when the task does not involve anything visible."
+        ]
+      ],
+      "required": ["question"]
+    ] as [String: Any],
+    "behavior": "BLOCKING"
+  ]
 
   /// The ambient stream is one downscaled, compressed frame per second -- enough
   /// to know a receipt is being held up, not enough to read its line items. This

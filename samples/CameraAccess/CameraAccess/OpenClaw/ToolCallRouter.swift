@@ -62,6 +62,34 @@ class ToolCallRouter {
       return
     }
 
+    if callName == "deep_think" {
+      let task = Task { @MainActor in
+        let question = call.args["question"] as? String ?? ""
+        let wantsPhoto = call.args["include_photo"] as? Bool ?? true
+        self.bridge.lastToolCallStatus = .executing("Claude myśli")
+        var image: UIImage?
+        if wantsPhoto, let captureStill { image = await captureStill() }
+        guard !Task.isCancelled else { return }
+        NSLog("[ToolCall] deep_think: photo %@, question: %@", image == nil ? "none" : "attached", question)
+        let answer = await ClaudeThinker.think(question: question, image: image)
+        guard !Task.isCancelled else { return }
+        let result: ToolResult
+        switch answer {
+        case .success(let text):
+          self.bridge.lastToolCallStatus = .completed("Claude")
+          result = .success("Odpowiedź od Claude. Przeczytaj ją użytkownikowi po polsku, naturalnie, "
+            + "bez zmieniania faktów i liczb: " + text)
+        case .failure(let error):
+          self.bridge.lastToolCallStatus = .failed("Claude", error)
+          result = .failure(error + " Powiedz użytkownikowi krótko, co się stało.")
+        }
+        sendResponse(self.buildToolResponse(callId: callId, name: callName, result: result))
+        self.inFlightTasks.removeValue(forKey: callId)
+      }
+      inFlightTasks[callId] = task
+      return
+    }
+
     // On-device tools run locally: no backend, no circuit breaker, no network.
     if LocalCalendarTools.toolNames.contains(callName) {
       let task = Task { @MainActor in

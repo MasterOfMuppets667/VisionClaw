@@ -168,6 +168,18 @@ final class SettingsManager {
     set { defaults.set(newValue.rawValue, forKey: ThinkingLevel.defaultsKey) }
   }
 
+  /// Anthropic API key for the deep_think tool (Claude). Empty = tool off.
+  var claudeAPIKey: String {
+    get { defaults.string(forKey: "claudeAPIKey") ?? "" }
+    set { defaults.set(newValue, forKey: "claudeAPIKey") }
+  }
+
+  /// Claude effort for deep_think: low | medium | high.
+  var claudeEffort: String {
+    get { defaults.string(forKey: "claudeEffort") ?? "medium" }
+    set { defaults.set(newValue, forKey: "claudeEffort") }
+  }
+
   /// Prebuilt voice name for Gemini Live; empty means the model default.
   var geminiVoiceName: String {
     get { defaults.string(forKey: GeminiVoices.defaultsKey) ?? "" }

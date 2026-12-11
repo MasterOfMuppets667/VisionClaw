@@ -208,7 +208,8 @@ class GeminiLiveService: ObservableObject {
         "generationConfig": generationConfig,
         "systemInstruction": [
           "parts": [
-            ["text": GeminiConfig.systemInstruction]
+            ["text": GeminiConfig.systemInstruction
+              + (ClaudeThinker.isConfigured ? "\n\n" + ClaudeThinker.voiceGuidance : "")]
           ]
         ],
         "tools": [

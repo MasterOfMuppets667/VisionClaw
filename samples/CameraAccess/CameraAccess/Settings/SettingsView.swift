@@ -61,6 +61,8 @@ struct SettingsView: View {
   @AppStorage(VoiceEngine.defaultsKey) private var voiceEngineRaw = VoiceEngine.gemini4.rawValue
   @AppStorage(GeminiVoices.defaultsKey) private var geminiVoiceName = ""
   @AppStorage(ThinkingLevel.defaultsKey) private var thinkingLevelRaw = ThinkingLevel.minimal.rawValue
+  @AppStorage("claudeAPIKey") private var claudeAPIKey = ""
+  @AppStorage("claudeEffort") private var claudeEffort = "medium"
 
   var body: some View {
     NavigationView {
@@ -227,6 +229,26 @@ struct SettingsView: View {
             .frame(minHeight: 200)
         }
 
+
+        Section(header: Text("Claude (głębokie myślenie)"), footer: Text(claudeAPIKey.isEmpty
+          ? "Wpisz klucz z console.anthropic.com, żeby trudne zadania szły do Claude. Bez klucza ta funkcja jest wyłączona."
+          : "Gemini sam przekaże Claude trudne zadania (testy, dokumenty, obliczenia) ze zdjęciem z okularów. Działa od następnego połączenia.")) {
+          VStack(alignment: .leading, spacing: 4) {
+            Text("Claude API Key")
+              .font(.caption)
+              .foregroundColor(.secondary)
+            TextField("sk-ant-...", text: $claudeAPIKey)
+              .autocapitalization(.none)
+              .disableAutocorrection(true)
+              .font(.system(.body, design: .monospaced))
+          }
+          Picker("Głębokość", selection: $claudeEffort) {
+            Text("Szybciej").tag("low")
+            Text("Średnio").tag("medium")
+            Text("Dokładniej").tag("high")
+          }
+          .pickerStyle(.segmented)
+        }
 
         Section(header: Text("Gemini API")) {
           VStack(alignment: .leading, spacing: 4) {
