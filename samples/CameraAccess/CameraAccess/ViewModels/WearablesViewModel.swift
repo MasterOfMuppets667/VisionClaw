@@ -47,8 +47,10 @@ class WearablesViewModel: ObservableObject {
       await setupDeviceStream()
     }
 
+    DiagLog.log("Start: registration=\(wearables.registrationState), devices=\(wearables.devices.count)")
     registrationTask = Task {
       for await registrationState in wearables.registrationStateStream() {
+        DiagLog.log("Registration state -> \(registrationState)")
         let previousState = self.registrationState
         self.registrationState = registrationState
         if self.showGettingStartedSheet == false && registrationState == .registered && previousState == .registering {
@@ -71,6 +73,7 @@ class WearablesViewModel: ObservableObject {
 
     deviceStreamTask = Task {
       for await devices in wearables.devicesStream() {
+        DiagLog.log("Devices: \(devices.count)")
         self.devices = devices
         #if false // MockDevice off: its API changed in DAT 0.8+, not needed for real glasses
         self.hasMockDevice = !MockDeviceKit.shared.pairedDevices.isEmpty
@@ -95,7 +98,7 @@ class WearablesViewModel: ObservableObject {
       let deviceName = device.nameOrId()
       let token = device.addCompatibilityListener { [weak self] compatibility in
         guard let self else { return }
-        NSLog("[Wearables] %@ compatibility: %@", deviceName, String(describing: compatibility))
+        DiagLog.log("\(deviceName) compatibility: \(compatibility)")
         if compatibility == .deviceUpdateRequired {
           Task { @MainActor in
             self.showError("Device '\(deviceName)' requires an update to work with this app")
@@ -112,13 +115,14 @@ class WearablesViewModel: ObservableObject {
 
   func connectGlasses() {
     guard registrationState != .registering else { return }
+    DiagLog.log("Connect tapped (state \(registrationState))")
     Task { @MainActor in
       do {
         try await wearables.startRegistration()
-      } catch let error as RegistrationError {
-        showError(error.description)
+        DiagLog.log("startRegistration returned OK")
       } catch {
-        showError(error.localizedDescription)
+        DiagLog.log("startRegistration error: \(String(describing: error))")
+        showError(String(describing: error))
       }
     }
   }
@@ -142,5 +146,68 @@ class WearablesViewModel: ObservableObject {
 
   func dismissError() {
     showError = false
+  }
+}
+
+// MARK: - On-screen diagnostics (connection debugging without Xcode)
+
+/// Collects the connection steps so they can be read on the "Connect my
+/// glasses" screen and copied, since a sideloaded build has no console.
+@MainActor
+final class DiagLog: ObservableObject {
+  static let shared = DiagLog()
+  @Published private(set) var lines: [String] = []
+  private let formatter: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "HH:mm:ss"
+    return f
+  }()
+
+  func add(_ message: String) {
+    NSLog("[Diag] %@", message)
+    lines.append("\(formatter.string(from: Date())) \(message)")
+    if lines.count > 60 { lines.removeFirst(lines.count - 60) }
+  }
+
+  /// Safe from any thread.
+  nonisolated static func log(_ message: String) {
+    Task { @MainActor in DiagLog.shared.add(message) }
+  }
+
+  /// Bundle and signing facts that decide whether Meta AI's grant matches this app.
+  static var identityReport: String {
+    let info = Bundle.main.infoDictionary ?? [:]
+    let mwdat = info["MWDAT"] as? [String: Any] ?? [:]
+    var out: [String] = []
+    out.append("Bundle ID: \(Bundle.main.bundleIdentifier ?? "?")")
+    out.append("App version: \(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))")
+    out.append("MWDAT TeamID: '\(mwdat["TeamID"] ?? "")'")
+    out.append("MWDAT MetaAppID: '\(mwdat["MetaAppID"] ?? "")'")
+    out.append("MWDAT ClientToken set: \(((mwdat["ClientToken"] as? String) ?? "").isEmpty ? "no" : "yes")")
+    out.append("MWDAT AppLinkURLScheme: '\(mwdat["AppLinkURLScheme"] ?? "")'")
+    if let types = info["CFBundleURLTypes"] as? [[String: Any]] {
+      let schemes = types.flatMap { ($0["CFBundleURLSchemes"] as? [String]) ?? [] }
+      out.append("URL schemes: \(schemes.joined(separator: ", "))")
+    }
+    out.append(contentsOf: provisioningFacts())
+    return out.joined(separator: "\n")
+  }
+
+  private static func provisioningFacts() -> [String] {
+    guard let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"),
+          let data = FileManager.default.contents(atPath: path),
+          let text = String(data: data, encoding: .isoLatin1)
+    else { return ["Profile: none found"] }
+    func value(after key: String) -> String {
+      guard let k = text.range(of: "<key>\(key)</key>") else { return "?" }
+      let rest = text[k.upperBound...]
+      guard let a = rest.range(of: "<string>"), let b = rest.range(of: "</string>", range: a.upperBound..<rest.endIndex)
+      else { return "?" }
+      return String(rest[a.upperBound..<b.lowerBound])
+    }
+    return [
+      "Signing team: \(value(after: "TeamIdentifier"))",
+      "Profile app id: \(value(after: "application-identifier"))",
+    ]
   }
 }

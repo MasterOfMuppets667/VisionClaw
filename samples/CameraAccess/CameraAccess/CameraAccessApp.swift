@@ -36,8 +36,10 @@ struct CameraAccessApp: App {
     do {
       try Wearables.configure()
       available = Wearables.shared
+      DiagLog.log("Wearables.configure OK")
     } catch {
       NSLog("[CameraAccess] Wearables SDK unavailable: \(error)")
+      DiagLog.log("Wearables.configure FAILED: \(String(describing: error))")
     }
     self.wearables = available
   }
@@ -93,7 +95,9 @@ private struct GlassesCapableRootView: View {
       // callback could be lost, the grant never completed, and "Connect my
       // glasses" looped back to Meta AI forever.
       .onOpenURL { url in
-        NSLog("[CameraAccess] onOpenURL: %@", url.absoluteString)
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let action = items.first(where: { $0.name == "metaWearablesAction" })?.value ?? "-"
+        DiagLog.log("Opened by URL: \(url.scheme ?? "?")://\(url.host ?? "") keys=[\(items.map { $0.name }.joined(separator: ","))] action=\(action)")
         guard
           let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
           components.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true
@@ -102,18 +106,19 @@ private struct GlassesCapableRootView: View {
           do {
             let handled = try await Wearables.shared.handleUrl(url) { request in
               // Registration started from the Meta AI app: accept it.
+              DiagLog.log("Meta AI registration request (protocol \(request.protocolVersion))")
               Task {
                 do {
                   try await request.continueRegistration()
-                  NSLog("[CameraAccess] Meta AI registration request continued")
+                  DiagLog.log("continueRegistration OK")
                 } catch {
-                  NSLog("[CameraAccess] continueRegistration failed: %@", String(describing: error))
+                  DiagLog.log("continueRegistration error: \(String(describing: error))")
                 }
               }
             }
-            NSLog("[CameraAccess] handleUrl handled=%@", handled ? "true" : "false")
+            DiagLog.log("handleUrl handled=\(handled)")
           } catch {
-            NSLog("[CameraAccess] handleUrl failed: %@", String(describing: error))
+            DiagLog.log("handleUrl error: \(String(describing: error))")
             viewModel.showError("Connecting to the glasses failed: \(String(describing: error))")
           }
         }

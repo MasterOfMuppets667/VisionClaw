@@ -43,25 +43,9 @@ struct HomeScreenView: View {
         Image(.cameraAccessIcon)
           .resizable()
           .aspectRatio(contentMode: .fit)
-          .frame(width: 120)
+          .frame(width: 56)
 
-        VStack(spacing: 12) {
-          HomeTipItemView(
-            resource: .smartGlassesIcon,
-            title: "Video Capture",
-            text: "Record videos directly from your glasses, from your point of view."
-          )
-          HomeTipItemView(
-            resource: .soundIcon,
-            title: "Open-Ear Audio",
-            text: "Hear notifications while keeping your ears open to the world around you."
-          )
-          HomeTipItemView(
-            resource: .walkingIcon,
-            title: "Enjoy On-the-Go",
-            text: "Stay hands-free while you move through your day. Move freely, stay connected."
-          )
-        }
+        DiagnosticsPanel(registrationState: "\(viewModel.registrationState)", deviceCount: viewModel.devices.count)
 
         Spacer()
 
@@ -126,5 +110,43 @@ struct HomeTipItemView: View {
       }
       Spacer()
     }
+  }
+}
+
+/// Connection diagnostics: identity facts plus a live log, selectable and copyable.
+struct DiagnosticsPanel: View {
+  let registrationState: String
+  let deviceCount: Int
+  @ObservedObject private var log = DiagLog.shared
+  @State private var copied = false
+
+  private var fullText: String {
+    "Registration: \(registrationState) | devices: \(deviceCount)\n"
+      + DiagLog.identityReport + "\n--- log ---\n" + log.lines.joined(separator: "\n")
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text("Diagnostyka").font(.system(size: 15, weight: .semibold)).foregroundColor(.black)
+        Spacer()
+        Button(copied ? "Skopiowano" : "Kopiuj") {
+          UIPasteboard.general.string = fullText
+          copied = true
+        }
+        .font(.system(size: 14, weight: .semibold))
+      }
+      ScrollView {
+        Text(fullText)
+          .font(.system(size: 11, design: .monospaced))
+          .foregroundColor(.black)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(maxHeight: 260)
+    }
+    .padding(10)
+    .background(Color(white: 0.94))
+    .cornerRadius(10)
   }
 }
