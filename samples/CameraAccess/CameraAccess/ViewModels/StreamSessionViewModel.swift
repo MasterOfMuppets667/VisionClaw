@@ -379,12 +379,63 @@ class StreamSessionViewModel: ObservableObject {
       }
       camera = newCamera
       attachListeners(to: newCamera.stream)
-      newCamera.stream.start()
-      DiagLog.log("Camera added (\(config.resolution), \(config.frameRate) fps, \(config.videoCodec)); stream.start()")
+      DiagLog.log("Camera added (\(config.resolution), \(config.frameRate) fps, \(config.videoCodec))")
+      // Meta's DAT rule: the glasses HFP microphone must be configured and its
+      // route settled BEFORE the camera stream starts. Starting the stream while
+      // the voice session was switching audio to the glasses stopped the stream
+      // within a second (waitingForDevice -> starting -> stopping, no error).
+      Task { @MainActor [weak self] in
+        await self?.prepareGlassesAudioRoute()
+        await self?.waitForVoiceAudio()
+        guard let self, self.camera === newCamera, self.wantsStream else { return }
+        newCamera.stream.start()
+        DiagLog.log("stream.start() after audio route")
+      }
     } catch {
       DiagLog.log("addCamera failed: \(String(describing: error))")
       showError(formatSessionError(error))
     }
+  }
+
+  /// Configures the audio session exactly as the voice session will (so its own
+  /// setup changes nothing), selects the glasses HFP mic and lets the route settle.
+  private func prepareGlassesAudioRoute() async {
+    let session = AVAudioSession.sharedInstance()
+    do {
+      if SettingsManager.shared.speakerOutputEnabled {
+        try session.setCategory(.playAndRecord, mode: .voiceChat,
+                                options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
+      } else {
+        try session.setCategory(.playAndRecord, mode: .videoChat,
+                                options: [.allowBluetoothHFP, .mixWithOthers, .defaultToSpeaker])
+      }
+      try session.setPreferredSampleRate(GeminiConfig.inputAudioSampleRate)
+      try session.setPreferredIOBufferDuration(0.064)
+      try session.setActive(true)
+    } catch {
+      DiagLog.log("Audio pre-config failed: \(error.localizedDescription)")
+    }
+    guard let hfp = session.availableInputs?.first(where: { $0.portType == .bluetoothHFP }) else {
+      DiagLog.log("No glasses HFP mic available; starting stream without it")
+      return
+    }
+    if !session.currentRoute.inputs.contains(where: { $0.portType == .bluetoothHFP }) {
+      try? session.setPreferredInput(hfp)
+      try? await Task.sleep(nanoseconds: 1_500_000_000)
+    }
+    let routed = session.currentRoute.inputs.contains { $0.portType == .bluetoothHFP }
+    DiagLog.log("Glasses HFP mic routed: \(routed)")
+  }
+
+  /// When voice is on, waits (up to 8 s) for its mic capture to come up, so the
+  /// camera stream starts after every audio change rather than during one.
+  private func waitForVoiceAudio() async {
+    guard GeminiConfig.isConfigured, let gemini = geminiSessionVM else { return }
+    for _ in 0..<80 {
+      if gemini.audioCaptureRunning { break }
+      try? await Task.sleep(nanoseconds: 100_000_000)
+    }
+    DiagLog.log("Voice audio ready: \(gemini.audioCaptureRunning)")
   }
 
   private func tearDownGlassesStream() {

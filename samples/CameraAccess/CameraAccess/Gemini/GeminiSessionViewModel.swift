@@ -4,6 +4,9 @@ import SwiftUI
 @MainActor
 class GeminiSessionViewModel: ObservableObject {
   @Published var isGeminiActive: Bool = false
+  /// True once the mic capture runs: the glasses audio route is up, so the
+  /// camera stream may start (Meta: HFP route settled before the stream).
+  @Published var audioCaptureRunning: Bool = false
   @Published var connectionState: GeminiConnectionState = .disconnected
   @Published var isModelSpeaking: Bool = false
   @Published var errorMessage: String?
@@ -180,6 +183,8 @@ class GeminiSessionViewModel: ObservableObject {
     do {
       try audioManager.startCapture()
       echoCancellationOn = audioManager.echoCancellationActive
+      audioCaptureRunning = true
+      DiagLog.log("Gemini mic capture running (echo cancellation: \(echoCancellationOn))")
     } catch {
       errorMessage = "Mic capture failed: \(error.localizedDescription)"
       geminiService.disconnect()
@@ -221,6 +226,7 @@ class GeminiSessionViewModel: ObservableObject {
     toolCallRouter?.cancelAll()
     toolCallRouter = nil
     audioManager.stopCapture()
+    audioCaptureRunning = false
     geminiService.disconnect()
     stateObservation?.cancel()
     stateObservation = nil
