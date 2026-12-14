@@ -13,6 +13,8 @@ enum AgentBackend: String, CaseIterable {
 /// the most lifelike voice, but slower to first audio. Fast is the
 /// half-cascade (streaming ASR + LLM + TTS), built for latency.
 enum VoiceEngine: String, CaseIterable {
+  /// OpenAI GPT-Live: speech to speech, hears tone and emotion. Separate API key.
+  case chatgpt = "chatgpt"
   case gemini4 = "gemini4"
   case natural = "natural"
   case fast = "fast"
@@ -21,6 +23,7 @@ enum VoiceEngine: String, CaseIterable {
 
   var label: String {
     switch self {
+    case .chatgpt: return "ChatGPT"
     case .gemini4: return "Gemini 4"
     case .natural: return "2.5 Natural"
     case .fast: return "2.5 Fast"
@@ -32,6 +35,7 @@ enum VoiceEngine: String, CaseIterable {
     // Gemini 4 Live: same Live API endpoint, lower latency, thinking defaults
     // to MINIMAL when thinkingConfig is omitted. The 2.5 models below are being
     // retired by Google (announced for 13 Dec 2026) and stay only as a fallback.
+    case .chatgpt: return "gpt-live-1.1"
     case .gemini4: return "models/gemini-4-live"
     case .natural: return "models/gemini-2.5-flash-native-audio-preview-12-2025"
     case .fast: return "models/gemini-live-2.5-flash-preview"
@@ -57,6 +61,16 @@ enum ThinkingLevel: String, CaseIterable {
 
   /// Value for generationConfig.thinkingConfig.thinkingLevel; nil = omit (minimal).
   var apiValue: String? { self == .minimal ? nil : rawValue }
+}
+
+/// Built-in GPT-Live voices (openai-python types/live/built_in_voice.py).
+enum OpenAIVoices {
+  static let defaultsKey = "openAIVoice"
+  static let all = [
+    "marin", "cedar", "alloy", "ash", "ballad", "beacon", "bossa", "cinder", "coral", "delta", "echo",
+    "gleam", "meridian", "quartz", "ripple", "sage", "shida", "shimmer", "stone", "tempo", "verse",
+    "vesper", "willow",
+  ]
 }
 
 /// Prebuilt Gemini voices (the TTS voice set the Live API accepts). Empty = the
@@ -172,6 +186,18 @@ final class SettingsManager {
   var claudeAPIKey: String {
     get { defaults.string(forKey: "claudeAPIKey") ?? "" }
     set { defaults.set(newValue, forKey: "claudeAPIKey") }
+  }
+
+  /// OpenAI API key for the ChatGPT voice engine (GPT-Live).
+  var openAIAPIKey: String {
+    get { defaults.string(forKey: "openAIAPIKey") ?? "" }
+    set { defaults.set(newValue, forKey: "openAIAPIKey") }
+  }
+
+  /// GPT-Live voice; fixed for a session once it starts.
+  var openAIVoice: String {
+    get { defaults.string(forKey: OpenAIVoices.defaultsKey) ?? "marin" }
+    set { defaults.set(newValue, forKey: OpenAIVoices.defaultsKey) }
   }
 
   /// Claude effort for deep_think: low | medium | high.

@@ -19,7 +19,8 @@ class GeminiSessionViewModel: ObservableObject {
   /// nil until capture starts; then whether hardware echo cancellation engaged
   /// this session. Shown on screen because it varies run to run on this beta.
   @Published var echoCancellationOn: Bool?
-  private let geminiService = GeminiLiveService()
+  /// Voice engine for the current session; chosen in Settings, swapped at start.
+  private var geminiService: GeminiLiveService = GeminiLiveService()
   private let openClawBridge = OpenClawBridge()
   private var toolCallRouter: ToolCallRouter?
   private var cameraStillProvider: (() async -> UIImage?)?
@@ -34,8 +35,15 @@ class GeminiSessionViewModel: ObservableObject {
     guard !isGeminiActive else { return }
 
     guard GeminiConfig.isConfigured else {
-      errorMessage = "Gemini API key not configured. Open GeminiConfig.swift and replace YOUR_GEMINI_API_KEY with your key from https://aistudio.google.com/apikey"
+      errorMessage = SettingsManager.shared.voiceEngine == .chatgpt
+        ? "Brak klucza OpenAI. Wpisz go w Ustawieniach (platform.openai.com → API keys)."
+        : "Gemini API key not configured. Open GeminiConfig.swift and replace YOUR_GEMINI_API_KEY with your key from https://aistudio.google.com/apikey"
       return
+    }
+
+    let wantsChatGPT = SettingsManager.shared.voiceEngine == .chatgpt
+    if wantsChatGPT != (geminiService is OpenAILiveService) {
+      geminiService = wantsChatGPT ? OpenAILiveService() : GeminiLiveService()
     }
 
     isGeminiActive = true
@@ -167,7 +175,7 @@ class GeminiSessionViewModel: ObservableObject {
       if case .error(let err) = geminiService.connectionState {
         msg = err
       } else {
-        msg = "Failed to connect to Gemini (\(GeminiConfig.model))"
+        msg = "Failed to connect (\(GeminiConfig.model))"
           + (geminiService.lastCloseReason.map { " -- \($0)" } ?? "")
       }
       errorMessage = msg

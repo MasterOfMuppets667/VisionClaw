@@ -62,7 +62,22 @@ struct SettingsView: View {
   @AppStorage(GeminiVoices.defaultsKey) private var geminiVoiceName = ""
   @AppStorage(ThinkingLevel.defaultsKey) private var thinkingLevelRaw = ThinkingLevel.minimal.rawValue
   @AppStorage("claudeAPIKey") private var claudeAPIKey = ""
+  @AppStorage("openAIAPIKey") private var openAIAPIKey = ""
+  @AppStorage(OpenAIVoices.defaultsKey) private var openAIVoice = "marin"
   @AppStorage("claudeEffort") private var claudeEffort = "medium"
+
+  private var voiceFooter: String {
+    switch VoiceEngine(rawValue: voiceEngineRaw) ?? .gemini4 {
+    case .chatgpt:
+      return openAIAPIKey.isEmpty
+        ? "ChatGPT (GPT-Live 1.1) słyszy Twój głos i emocje. Wpisz klucz z platform.openai.com (API keys); konto musi mieć doładowane środki — abonament ChatGPT tu nie działa."
+        : "ChatGPT słyszy Twój głos. Sam nie widzi obrazu: pytania o to, co widać, i trudne zadania przekazuje do Claude ze zdjęciem z okularów (potrzebny klucz Claude niżej). Płatne za minutę rozmowy. Zmiany działają od następnego połączenia."
+    case .gemini4:
+      return "Gemini 4 Live: najnowszy model, najmniejsze opóźnienie. Zmiany działają od następnego połączenia."
+    case .natural, .fast:
+      return "Stare modele 2.5 (Google je wycofuje). Zostaw je tylko na wypadek, gdyby Gemini 4 nie działał."
+    }
+  }
 
   var body: some View {
     NavigationView {
@@ -78,19 +93,34 @@ struct SettingsView: View {
           .pickerStyle(.segmented)
         }
 
-        Section(header: Text("Voice"), footer: Text(voiceEngineRaw == VoiceEngine.gemini4.rawValue
-          ? "Gemini 4 Live: najnowszy model, najmniejsze opóźnienie. Zmiany działają od następnego połączenia."
-          : "Stare modele 2.5 (Google je wycofuje). Zostaw je tylko na wypadek, gdyby Gemini 4 nie działał.")) {
+        Section(header: Text("Voice"), footer: Text(voiceFooter)) {
           Picker("Engine", selection: $voiceEngineRaw) {
             ForEach(VoiceEngine.allCases, id: \.rawValue) { engine in
               Text(engine.label).tag(engine.rawValue)
             }
           }
           .pickerStyle(.segmented)
-          Picker("Głos", selection: $geminiVoiceName) {
-            Text("Domyślny").tag("")
-            ForEach(GeminiVoices.all, id: \.name) { voice in
-              Text("\(voice.name) (\(voice.style))").tag(voice.name)
+          if voiceEngineRaw == VoiceEngine.chatgpt.rawValue {
+            Picker("Głos", selection: $openAIVoice) {
+              ForEach(OpenAIVoices.all, id: \.self) { voice in
+                Text(voice.capitalized).tag(voice)
+              }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+              Text("OpenAI API Key")
+                .font(.caption)
+                .foregroundColor(.secondary)
+              SecureField("sk-...", text: $openAIAPIKey)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                .font(.system(.body, design: .monospaced))
+            }
+          } else {
+            Picker("Głos", selection: $geminiVoiceName) {
+              Text("Domyślny").tag("")
+              ForEach(GeminiVoices.all, id: \.name) { voice in
+                Text("\(voice.name) (\(voice.style))").tag(voice.name)
+              }
             }
           }
           if voiceEngineRaw == VoiceEngine.gemini4.rawValue {
@@ -232,7 +262,7 @@ struct SettingsView: View {
 
         Section(header: Text("Claude (głębokie myślenie)"), footer: Text(claudeAPIKey.isEmpty
           ? "Wpisz klucz z console.anthropic.com, żeby trudne zadania szły do Claude. Bez klucza ta funkcja jest wyłączona."
-          : "Gemini sam przekaże Claude trudne zadania (testy, dokumenty, obliczenia) ze zdjęciem z okularów. Działa od następnego połączenia.")) {
+          : "Asystent głosowy (Gemini albo ChatGPT) sam przekaże Claude trudne zadania (testy, dokumenty, obliczenia) ze zdjęciem z okularów. Działa od następnego połączenia.")) {
           VStack(alignment: .leading, spacing: 4) {
             Text("Claude API Key")
               .font(.caption)

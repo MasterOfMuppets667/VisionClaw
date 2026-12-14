@@ -38,7 +38,9 @@ enum GeminiConfig {
     return URL(string: "\(websocketBaseURL)?key=\(apiKey)")
   }
 
+  /// Key for the selected voice engine is present.
   static var isConfigured: Bool {
+    if SettingsManager.shared.voiceEngine == .chatgpt { return OpenAILiveService.isConfigured }
     return apiKey != "YOUR_GEMINI_API_KEY" && !apiKey.isEmpty
   }
 

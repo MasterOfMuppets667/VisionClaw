@@ -11,6 +11,11 @@ struct GeminiFunctionCall {
 struct GeminiToolCall {
   let functionCalls: [GeminiFunctionCall]
 
+  /// For calls made in the app (ChatGPT delegations become deep_think calls).
+  init(functionCalls: [GeminiFunctionCall]) {
+    self.functionCalls = functionCalls
+  }
+
   init?(json: [String: Any]) {
     guard let toolCall = json["toolCall"] as? [String: Any],
           let calls = toolCall["functionCalls"] as? [[String: Any]] else {
