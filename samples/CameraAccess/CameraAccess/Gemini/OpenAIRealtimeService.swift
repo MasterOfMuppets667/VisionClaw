@@ -199,7 +199,8 @@ final class OpenAIRealtimeService: GeminiLiveService {
 
   private func sendSessionUpdate() {
     let settings = SettingsManager.shared
-    let voice = settings.openAIVoice.isEmpty ? "marin" : settings.openAIVoice
+    // GPT-Live-only voices (willow, juni...) are not accepted here.
+    let voice = OpenAIVoices.realtimeOK.contains(settings.openAIVoice) ? settings.openAIVoice : "marin"
     let format: [String: Any] = ["type": "audio/pcm", "rate": OpenAILiveService.audioRate]
     var instructions = GeminiConfig.systemInstruction + "\n\n" + Self.voiceGuidance
     if ClaudeThinker.isConfigured { instructions += "\n\n" + ClaudeThinker.voiceGuidance }

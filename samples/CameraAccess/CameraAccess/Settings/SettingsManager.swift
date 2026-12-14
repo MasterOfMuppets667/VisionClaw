@@ -69,13 +69,26 @@ enum ThinkingLevel: String, CaseIterable {
   var apiValue: String? { self == .minimal ? nil : rawValue }
 }
 
-/// Built-in GPT-Live voices (openai-python types/live/built_in_voice.py).
+/// OpenAI voices: API name + description (Playground Live, 2026-12-14). GPT-Live
+/// takes all of them; the Realtime API only the classic set (`realtimeOK`).
+/// No Polish voice exists: every one speaks Polish with its own accent.
 enum OpenAIVoices {
   static let defaultsKey = "openAIVoice"
-  static let all = [
-    "marin", "cedar", "alloy", "ash", "ballad", "beacon", "bossa", "cinder", "coral", "delta", "echo",
-    "gleam", "meridian", "quartz", "ripple", "sage", "shida", "shimmer", "stone", "tempo", "verse",
-    "vesper", "willow",
+  static let all: [(name: String, info: String)] = [
+    ("marin", "K, ożywiony"), ("willow", "K, ekspresyjny, irl."), ("gleam", "K, ciepły"),
+    ("juni", "K, ekspresyjny, niem."), ("nuri", "K, ciepły, niem."), ("noeul", "K, lekki, kor."),
+    ("brise", "K, wyraźny, fr."), ("halo", "K, bryt."), ("pearl", "K, austr."), ("calandria", "K, hiszp."),
+    ("luciernaga", "K, hiszp."), ("bossa", "K, port."), ("nira", "K, miękki, hindi"), ("harema", "K, jap."),
+    ("cedar", "M, pogodny"), ("ripple", "M, ciepły, austr."), ("vesper", "M, rzeczowy, bryt."),
+    ("stone", "M, spokojny, irl."), ("meridian", "M, wyważony"), ("flitz", "M, zadziorny, niem."),
+    ("sillage", "M, ciepły, fr."), ("tempo", "M, port."), ("shida", "M, jap."), ("compas", "M, hiszp."),
+    ("hornero", "M, hiszp."), ("destello", "M, hiszp."),
+    ("coral", "K, swobodny"), ("sage", "K, pewny siebie"), ("shimmer", "K, opanowany"), ("quartz", "K, austr."),
+    ("delta", "K, płd. USA"), ("alloy", "M, zrównoważony"), ("ash", "M, luźny"), ("ballad", "M, wesoły"),
+    ("echo", "M, ciekawski"), ("verse", "M, spokojny"), ("beacon", "M, filip."), ("cinder", "M, płd. USA"),
+  ]
+  static let realtimeOK: Set<String> = [
+    "marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse",
   ]
 }
 
