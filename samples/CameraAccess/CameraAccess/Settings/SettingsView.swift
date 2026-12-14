@@ -72,6 +72,10 @@ struct SettingsView: View {
       return openAIAPIKey.isEmpty
         ? "ChatGPT (GPT-Live 1.1) słyszy Twój głos i emocje. Wpisz klucz z platform.openai.com (API keys); konto musi mieć doładowane środki — abonament ChatGPT tu nie działa."
         : "ChatGPT słyszy Twój głos. Sam nie widzi obrazu: pytania o to, co widać, i trudne zadania przekazuje do Claude ze zdjęciem z okularów (potrzebny klucz Claude niżej). Płatne za minutę rozmowy. Zmiany działają od następnego połączenia."
+    case .chatgptVision:
+      return openAIAPIKey.isEmpty
+        ? "ChatGPT z kamerą (gpt-realtime-2.1): słyszy Twój głos i co kilka sekund dostaje obraz z okularów. Wpisz klucz z platform.openai.com; konto musi mieć doładowane środki."
+        : "ChatGPT słyszy Twój głos i widzi obraz z okularów (małe zdjęcie co 3 s, ostre na żądanie). Płatne za tokeny dźwięku i obrazu. Trudne zadania nadal może oddać Claude. Zmiany działają od następnego połączenia."
     case .gemini4:
       return "Gemini 4 Live: najnowszy model, najmniejsze opóźnienie. Zmiany działają od następnego połączenia."
     case .natural, .fast:
@@ -99,8 +103,8 @@ struct SettingsView: View {
               Text(engine.label).tag(engine.rawValue)
             }
           }
-          .pickerStyle(.segmented)
-          if voiceEngineRaw == VoiceEngine.chatgpt.rawValue {
+          .pickerStyle(.menu)
+          if (VoiceEngine(rawValue: voiceEngineRaw) ?? .gemini4).isOpenAI {
             Picker("Głos", selection: $openAIVoice) {
               ForEach(OpenAIVoices.all, id: \.self) { voice in
                 Text(voice.capitalized).tag(voice)

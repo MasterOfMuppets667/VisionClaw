@@ -15,6 +15,8 @@ enum AgentBackend: String, CaseIterable {
 enum VoiceEngine: String, CaseIterable {
   /// OpenAI GPT-Live: speech to speech, hears tone and emotion. Separate API key.
   case chatgpt = "chatgpt"
+  /// OpenAI Realtime (gpt-realtime-2.1): also speech to speech, and takes camera frames.
+  case chatgptVision = "chatgptVision"
   case gemini4 = "gemini4"
   case natural = "natural"
   case fast = "fast"
@@ -23,12 +25,15 @@ enum VoiceEngine: String, CaseIterable {
 
   var label: String {
     switch self {
-    case .chatgpt: return "ChatGPT"
+    case .chatgpt: return "ChatGPT Live"
+    case .chatgptVision: return "ChatGPT + kamera"
     case .gemini4: return "Gemini 4"
     case .natural: return "2.5 Natural"
     case .fast: return "2.5 Fast"
     }
   }
+
+  var isOpenAI: Bool { self == .chatgpt || self == .chatgptVision }
 
   var modelPath: String {
     switch self {
@@ -36,6 +41,7 @@ enum VoiceEngine: String, CaseIterable {
     // to MINIMAL when thinkingConfig is omitted. The 2.5 models below are being
     // retired by Google (announced for 13 Dec 2026) and stay only as a fallback.
     case .chatgpt: return "gpt-live-1.1"
+    case .chatgptVision: return "gpt-realtime-2.1"
     case .gemini4: return "models/gemini-4-live"
     case .natural: return "models/gemini-2.5-flash-native-audio-preview-12-2025"
     case .fast: return "models/gemini-live-2.5-flash-preview"

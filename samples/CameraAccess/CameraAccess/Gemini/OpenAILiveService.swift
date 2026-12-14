@@ -50,11 +50,11 @@ final class OpenAILiveService: GeminiLiveService {
     session = URLSession(configuration: config, delegate: socketDelegate, delegateQueue: nil)
   }
 
-  static var apiKey: String {
+  nonisolated static var apiKey: String {
     SettingsManager.shared.openAIAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  static var isConfigured: Bool { !apiKey.isEmpty && !apiKey.hasPrefix("YOUR_") }
+  nonisolated static var isConfigured: Bool { !apiKey.isEmpty && !apiKey.hasPrefix("YOUR_") }
 
   // MARK: - GeminiLiveService interface
 

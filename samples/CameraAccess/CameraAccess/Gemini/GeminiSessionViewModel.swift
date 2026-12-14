@@ -35,15 +35,21 @@ class GeminiSessionViewModel: ObservableObject {
     guard !isGeminiActive else { return }
 
     guard GeminiConfig.isConfigured else {
-      errorMessage = SettingsManager.shared.voiceEngine == .chatgpt
+      errorMessage = SettingsManager.shared.voiceEngine.isOpenAI
         ? "Brak klucza OpenAI. Wpisz go w Ustawieniach (platform.openai.com → API keys)."
         : "Gemini API key not configured. Open GeminiConfig.swift and replace YOUR_GEMINI_API_KEY with your key from https://aistudio.google.com/apikey"
       return
     }
 
-    let wantsChatGPT = SettingsManager.shared.voiceEngine == .chatgpt
-    if wantsChatGPT != (geminiService is OpenAILiveService) {
-      geminiService = wantsChatGPT ? OpenAILiveService() : GeminiLiveService()
+    switch SettingsManager.shared.voiceEngine {
+    case .chatgpt:
+      if !(geminiService is OpenAILiveService) { geminiService = OpenAILiveService() }
+    case .chatgptVision:
+      if !(geminiService is OpenAIRealtimeService) { geminiService = OpenAIRealtimeService() }
+    case .gemini4, .natural, .fast:
+      if geminiService is OpenAILiveService || geminiService is OpenAIRealtimeService {
+        geminiService = GeminiLiveService()
+      }
     }
 
     isGeminiActive = true
