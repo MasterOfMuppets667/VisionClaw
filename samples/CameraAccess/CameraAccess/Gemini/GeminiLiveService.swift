@@ -90,9 +90,12 @@ class GeminiLiveService: ObservableObject {
       self.webSocketTask?.resume()
 
       // Timeout after 15 seconds
+      let attempt = self.webSocketTask
       Task {
         try? await Task.sleep(nanoseconds: 15_000_000_000)
         await MainActor.run {
+          // A timer left over from an earlier attempt must not fail this one.
+          guard self.webSocketTask === attempt else { return }
           self.resolveConnect(success: false)
           if self.connectionState == .connecting || self.connectionState == .settingUp {
             self.connectionState = .error("Connection timed out")
@@ -190,7 +193,7 @@ class GeminiLiveService: ObservableObject {
     if GeminiConfig.supportsThinkingConfig {
       generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
     }
-    if [.gemini4, .neon].contains(SettingsManager.shared.voiceEngine),
+    if SettingsManager.shared.voiceEngine == .gemini4,
        let level = SettingsManager.shared.thinkingLevel.apiValue {
       // Gemini 4 Live: thinkingLevel (thinkingBudget is not supported). Thought
       // summaries are not requested; only the spoken answer is wanted.

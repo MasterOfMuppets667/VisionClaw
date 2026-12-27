@@ -80,7 +80,8 @@ struct StreamSessionView: View {
       // AURemoteIO (RPC timeout against the sim's audio server, SIGABRT,
       // uncatchable). The AI button still works there for manual testing.
       #if !targetEnvironment(simulator)
-      guard streaming, GeminiConfig.isConfigured, !geminiVM.isGeminiActive else { return }
+      // No key check here: startSession() tells the user which key is missing.
+      guard streaming, !geminiVM.isGeminiActive else { return }
       Task { await geminiVM.startSession() }
       #endif
     }

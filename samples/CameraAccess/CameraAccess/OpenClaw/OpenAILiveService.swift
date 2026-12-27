@@ -107,9 +107,12 @@ final class OpenAILiveService: GeminiLiveService {
       socket?.resume()
       DiagLog.log("ChatGPT: łączę z \(SettingsManager.shared.voiceEngine.modelPath)")
 
+      let attempt = socket
       Task {
         try? await Task.sleep(nanoseconds: 15_000_000_000)
         await MainActor.run {
+          // A timer left over from an earlier attempt must not fail this one.
+          guard self.socket === attempt else { return }
           self.finishConnect(false)
           if self.connectionState == .connecting || self.connectionState == .settingUp {
             self.connectionState = .error("Przekroczony czas łączenia z OpenAI")

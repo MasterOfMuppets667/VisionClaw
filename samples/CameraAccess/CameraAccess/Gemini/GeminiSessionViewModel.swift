@@ -38,6 +38,7 @@ class GeminiSessionViewModel: ObservableObject {
       errorMessage = SettingsManager.shared.voiceEngine.isOpenAI
         ? "Brak klucza OpenAI. Wpisz go w Ustawieniach (platform.openai.com → API keys)."
         : "Gemini API key not configured. Open GeminiConfig.swift and replace YOUR_GEMINI_API_KEY with your key from https://aistudio.google.com/apikey"
+      DiagLog.log("Głos: brak klucza API dla silnika \(SettingsManager.shared.voiceEngine.label)")
       return
     }
 
@@ -46,7 +47,7 @@ class GeminiSessionViewModel: ObservableObject {
       if !(geminiService is OpenAILiveService) { geminiService = OpenAILiveService() }
     case .chatgptVision:
       if !(geminiService is OpenAIRealtimeService) { geminiService = OpenAIRealtimeService() }
-    case .gemini4, .neon, .natural, .fast:
+    case .gemini4, .natural, .fast:
       if geminiService is OpenAILiveService || geminiService is OpenAIRealtimeService {
         geminiService = GeminiLiveService()
       }

@@ -267,7 +267,12 @@ class StreamSessionViewModel: ObservableObject {
       }
     }
 
-    updateStatusFromState(streamSession.state)
+    // A stream that has not been started yet reports .stopped. Taking that as
+    // "streaming ended" closed StreamView for a moment, and its onDisappear hung
+    // up the voice call that had just begun (Start had to be tapped twice).
+    if streamSession.state != .stopped {
+      updateStatusFromState(streamSession.state)
+    }
 
     // Subscribe to photo capture events
     photoDataListenerToken = streamSession.photoDataPublisher.listen { [weak self] photoData in
