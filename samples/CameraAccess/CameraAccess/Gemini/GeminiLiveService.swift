@@ -199,6 +199,17 @@ class GeminiLiveService: ObservableObject {
       // summaries are not requested; only the spoken answer is wanted.
       generationConfig["thinkingConfig"] = ["thinkingLevel": level]
     }
+    // With a thinking level set, Gemini 4 Live refuses the whole setup if any
+    // tool is BLOCKING (close code 1007). Without one, BLOCKING works and keeps
+    // the model from talking before the result is in.
+    let toolsMustNotBlock = SettingsManager.shared.voiceEngine == .gemini4
+      && SettingsManager.shared.thinkingLevel.apiValue != nil
+    var tools = ToolDeclarations.allDeclarations()
+    var toolGuidance = ""
+    if toolsMustNotBlock {
+      for index in tools.indices { tools[index]["behavior"] = "NON_BLOCKING" }
+      toolGuidance = "\n\nPo wywołaniu narzędzia poczekaj na jego wynik. Nie zgaduj odpowiedzi, zanim wynik wróci."
+    }
     let voiceName = SettingsManager.shared.geminiVoiceName
     if !voiceName.isEmpty {
       generationConfig["speechConfig"] = [
@@ -212,12 +223,13 @@ class GeminiLiveService: ObservableObject {
         "systemInstruction": [
           "parts": [
             ["text": GeminiConfig.systemInstruction
-              + (ClaudeThinker.isConfigured ? "\n\n" + ClaudeThinker.voiceGuidance : "")]
+              + (ClaudeThinker.isConfigured ? "\n\n" + ClaudeThinker.voiceGuidance : "")
+              + toolGuidance]
           ]
         ],
         "tools": [
           [
-            "functionDeclarations": ToolDeclarations.allDeclarations()
+            "functionDeclarations": tools
           ]
         ],
         "realtimeInputConfig": [
