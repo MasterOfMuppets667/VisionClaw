@@ -18,6 +18,9 @@ enum VoiceEngine: String, CaseIterable {
   /// OpenAI Realtime (gpt-realtime-2.1): also speech to speech, and takes camera frames.
   case chatgptVision = "chatgptVision"
   case gemini4 = "gemini4"
+  /// Gemini 4 Neon: test whether the Live API accepts it. If not, the server
+  /// refuses at setup and the diagnostics show why.
+  case neon = "neon"
   case natural = "natural"
   case fast = "fast"
 
@@ -28,6 +31,7 @@ enum VoiceEngine: String, CaseIterable {
     case .chatgpt: return "ChatGPT Live"
     case .chatgptVision: return "ChatGPT + kamera"
     case .gemini4: return "Gemini 4"
+    case .neon: return "Gemini Neon (test)"
     case .natural: return "2.5 Natural"
     case .fast: return "2.5 Fast"
     }
@@ -43,6 +47,7 @@ enum VoiceEngine: String, CaseIterable {
     case .chatgpt: return "gpt-live-1.1"
     case .chatgptVision: return "gpt-realtime-2.1"
     case .gemini4: return "models/gemini-4-live"
+    case .neon: return "models/gemini-4-neon"
     case .natural: return "models/gemini-2.5-flash-native-audio-preview-12-2025"
     case .fast: return "models/gemini-live-2.5-flash-preview"
     }

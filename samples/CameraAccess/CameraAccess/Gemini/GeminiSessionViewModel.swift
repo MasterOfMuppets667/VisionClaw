@@ -46,7 +46,7 @@ class GeminiSessionViewModel: ObservableObject {
       if !(geminiService is OpenAILiveService) { geminiService = OpenAILiveService() }
     case .chatgptVision:
       if !(geminiService is OpenAIRealtimeService) { geminiService = OpenAIRealtimeService() }
-    case .gemini4, .natural, .fast:
+    case .gemini4, .neon, .natural, .fast:
       if geminiService is OpenAILiveService || geminiService is OpenAIRealtimeService {
         geminiService = GeminiLiveService()
       }
@@ -185,6 +185,7 @@ class GeminiSessionViewModel: ObservableObject {
           + (geminiService.lastCloseReason.map { " -- \($0)" } ?? "")
       }
       errorMessage = msg
+      DiagLog.log("Głos: nie połączono (\(GeminiConfig.model)): \(msg)")
       geminiService.disconnect()
       stateObservation?.cancel()
       stateObservation = nil

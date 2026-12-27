@@ -76,6 +76,8 @@ struct SettingsView: View {
       return openAIAPIKey.isEmpty
         ? "ChatGPT z kamerą (gpt-realtime-2.1): słyszy Twój głos i co kilka sekund dostaje obraz z okularów. Wpisz klucz z platform.openai.com; konto musi mieć doładowane środki."
         : "ChatGPT słyszy Twój głos i widzi obraz z okularów (małe zdjęcie co 3 s, ostre na żądanie). Płatne za tokeny (dźwięk 32/64 $ za 1M, obraz 5 $ za 1M), w praktyce kilka razy drożej niż ChatGPT Live. Trudne zadania nadal może oddać Claude. Zmiany działają od następnego połączenia."
+    case .neon:
+      return "Próba: Gemini 4 Neon w trybie na żywo. Jeśli Google nie wpuszcza tego modelu do Live API, połączenie się nie uda, a powód pokaże diagnostyka. Wtedy wróć do Gemini 4."
     case .gemini4:
       return "Gemini 4 Live: najnowszy model, najmniejsze opóźnienie. Zmiany działają od następnego połączenia."
     case .natural, .fast:
@@ -129,7 +131,7 @@ struct SettingsView: View {
               }
             }
           }
-          if voiceEngineRaw == VoiceEngine.gemini4.rawValue {
+          if voiceEngineRaw == VoiceEngine.gemini4.rawValue || voiceEngineRaw == VoiceEngine.neon.rawValue {
             VStack(alignment: .leading, spacing: 6) {
               Text("Myślenie").font(.subheadline)
               Picker("Myślenie", selection: $thinkingLevelRaw) {
